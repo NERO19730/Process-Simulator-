@@ -63,9 +63,9 @@ export function formatEnvelopeM(
   units: UnitSystem,
 ): string {
   if (units === 'imperial') {
-    return `${mToFt(lengthM).toFixed(1)} × ${mToFt(widthM).toFixed(1)} × ${mToFt(heightM).toFixed(1)} ft`;
+    return `${mToFt(lengthM).toFixed(1)}×${mToFt(widthM).toFixed(1)}×${mToFt(heightM).toFixed(1)} ft`;
   }
-  return `${lengthM.toFixed(2)} × ${widthM.toFixed(2)} × ${heightM.toFixed(2)} m`;
+  return `${lengthM.toFixed(2)}×${widthM.toFixed(2)}×${heightM.toFixed(2)} m`;
 }
 
 export function formatWebSpeedMpm(mPerMin: number, units: UnitSystem): string {

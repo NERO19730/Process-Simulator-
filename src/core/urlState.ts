@@ -11,6 +11,16 @@ import {
   sanitizeFlowWrapperParams,
   type FlowWrapperParams,
 } from '../equipment/flow-wrapper/schema';
+import {
+  DEFAULT_BIODIGESTER_PARAMS,
+  sanitizeBiodigesterParams,
+  type BiodigesterParams,
+} from '../equipment/biodigester/schema';
+import {
+  DEFAULT_CASE_PACKER_PARAMS,
+  sanitizeCasePackerParams,
+  type CasePackerParams,
+} from '../equipment/case-packer/schema';
 
 export interface UrlSnapshotState {
   equipmentId: EquipmentId;
@@ -20,7 +30,8 @@ export interface UrlSnapshotState {
   activeView: ViewPresetId;
   playbackSpeed: number;
   flowWrapperParams?: FlowWrapperParams;
-  extraEquipmentParams?: Record<string, Record<string, unknown>>;
+  biodigesterParams?: BiodigesterParams;
+  casePackerParams?: CasePackerParams;
 }
 
 const VALID_EQUIPMENT_IDS: readonly EquipmentId[] = [
@@ -112,10 +123,16 @@ export function parseUrlSnapshot(search: string): Partial<UrlSnapshotState> {
         ...DEFAULT_FLOW_WRAPPER_PARAMS,
         ...rawEquipmentParams,
       });
-    } else {
-      result.extraEquipmentParams = {
-        [targetEq]: rawEquipmentParams,
-      };
+    } else if (targetEq === 'biodigester') {
+      result.biodigesterParams = sanitizeBiodigesterParams({
+        ...DEFAULT_BIODIGESTER_PARAMS,
+        ...rawEquipmentParams,
+      });
+    } else if (targetEq === 'case-packer') {
+      result.casePackerParams = sanitizeCasePackerParams({
+        ...DEFAULT_CASE_PACKER_PARAMS,
+        ...rawEquipmentParams,
+      });
     }
   }
 

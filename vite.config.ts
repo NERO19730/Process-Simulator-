@@ -10,6 +10,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 1100,
     rollupOptions: {
       output: {
+        chunkFileNames: 'assets/chunk-[hash].js',
         manualChunks(id) {
           if (id.includes('/node_modules/three/')) {
             return 'vendor-three';

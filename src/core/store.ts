@@ -14,6 +14,16 @@ import {
   sanitizeFlowWrapperParams,
   type FlowWrapperParams,
 } from '../equipment/flow-wrapper/schema';
+import {
+  DEFAULT_BIODIGESTER_PARAMS,
+  sanitizeBiodigesterParams,
+  type BiodigesterParams,
+} from '../equipment/biodigester/schema';
+import {
+  DEFAULT_CASE_PACKER_PARAMS,
+  sanitizeCasePackerParams,
+  type CasePackerParams,
+} from '../equipment/case-packer/schema';
 
 export interface SimulatorStoreState {
   equipmentId: EquipmentId;
@@ -30,7 +40,8 @@ export interface SimulatorStoreState {
   selectedSpecId: string | null;
 
   flowWrapperParams: FlowWrapperParams;
-  extraParams: Record<string, Record<string, unknown>>;
+  biodigesterParams: BiodigesterParams;
+  casePackerParams: CasePackerParams;
 
   setEquipmentId: (id: EquipmentId) => void;
   setLang: (lang: Language) => void;
@@ -48,6 +59,8 @@ export interface SimulatorStoreState {
   setSelectedSpecId: (specId: string | null) => void;
 
   updateFlowWrapperParams: (patch: Partial<FlowWrapperParams>) => void;
+  updateBiodigesterParams: (patch: Partial<BiodigesterParams>) => void;
+  updateCasePackerParams: (patch: Partial<CasePackerParams>) => void;
   resetActiveEquipmentParams: () => void;
   setActiveFlowDirection: (dir: FlowDirection) => void;
   getShareableUrl: () => string;
@@ -71,7 +84,8 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
   selectedSpecId: null,
 
   flowWrapperParams: initialUrl.flowWrapperParams ?? DEFAULT_FLOW_WRAPPER_PARAMS,
-  extraParams: initialUrl.extraEquipmentParams ?? {},
+  biodigesterParams: initialUrl.biodigesterParams ?? DEFAULT_BIODIGESTER_PARAMS,
+  casePackerParams: initialUrl.casePackerParams ?? DEFAULT_CASE_PACKER_PARAMS,
 
   setEquipmentId: (id) =>
     set((s) => ({
@@ -114,15 +128,31 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
       }),
     })),
 
+  updateBiodigesterParams: (patch) =>
+    set((s) => ({
+      biodigesterParams: sanitizeBiodigesterParams({
+        ...s.biodigesterParams,
+        ...patch,
+      }),
+    })),
+
+  updateCasePackerParams: (patch) =>
+    set((s) => ({
+      casePackerParams: sanitizeCasePackerParams({
+        ...s.casePackerParams,
+        ...patch,
+      }),
+    })),
+
   resetActiveEquipmentParams: () =>
     set((s) => {
       if (s.equipmentId === 'flow-wrapper') {
-        return {
-          flowWrapperParams: DEFAULT_FLOW_WRAPPER_PARAMS,
-          playbackSpeed: 1,
-        };
+        return { flowWrapperParams: DEFAULT_FLOW_WRAPPER_PARAMS, playbackSpeed: 1 };
       }
-      return {};
+      if (s.equipmentId === 'biodigester') {
+        return { biodigesterParams: DEFAULT_BIODIGESTER_PARAMS, playbackSpeed: 1 };
+      }
+      return { casePackerParams: DEFAULT_CASE_PACKER_PARAMS, playbackSpeed: 1 };
     }),
 
   setActiveFlowDirection: (dir) =>
@@ -135,7 +165,20 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
           }),
         };
       }
-      return {};
+      if (s.equipmentId === 'biodigester') {
+        return {
+          biodigesterParams: sanitizeBiodigesterParams({
+            ...s.biodigesterParams,
+            flowDirection: dir,
+          }),
+        };
+      }
+      return {
+        casePackerParams: sanitizeCasePackerParams({
+          ...s.casePackerParams,
+          flowDirection: dir,
+        }),
+      };
     }),
 
   getShareableUrl: () => {
@@ -143,7 +186,9 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
     const activeParams =
       s.equipmentId === 'flow-wrapper'
         ? (s.flowWrapperParams as unknown as Record<string, unknown>)
-        : (s.extraParams[s.equipmentId] ?? {});
+        : s.equipmentId === 'biodigester'
+          ? (s.biodigesterParams as unknown as Record<string, unknown>)
+          : (s.casePackerParams as unknown as Record<string, unknown>);
 
     const query = serializeUrlSnapshot({
       equipmentId: s.equipmentId,

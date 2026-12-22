@@ -7,6 +7,7 @@ import type {
 import { t } from '../core/i18n';
 import { useSimulatorStore } from '../core/store';
 import type { ActiveEquipmentDescriptor } from '../components/viewport/SceneViewport';
+
 import {
   getFlowWrapperEnvelope,
   getFlowWrapperPorts,
@@ -14,8 +15,37 @@ import {
 import { calculateFlowWrapperMetrics } from './flow-wrapper/formulas';
 import { FLOW_WRAPPER_SPECS } from './flow-wrapper/specs';
 
-// Guardrail #11: Lazy-load 3D equipment scene chunks on demand
-const LazyFlowWrapperScene = React.lazy(() => import('./flow-wrapper/FlowWrapperScene'));
+import {
+  getBiodigesterEnvelope,
+  getBiodigesterPorts,
+} from './biodigester/schema';
+import { calculateBiodigesterMetrics } from './biodigester/formulas';
+import { BIODIGESTER_SPECS } from './biodigester/specs';
+
+import {
+  getCasePackerEnvelope,
+  getCasePackerPorts,
+} from './case-packer/schema';
+import { calculateCasePackerMetrics } from './case-packer/formulas';
+import { CASE_PACKER_SPECS } from './case-packer/specs';
+
+// Guardrail #11: Lazy-load 3D equipment scene chunks on demand, then warm remaining tiny (~4 kB)
+// equipment chunks right after initial paint so equipment switching is 0ms & 100% offline-ready.
+const loadFlowWrapper = () => import('./flow-wrapper/FlowWrapperScene');
+const loadBiodigester = () => import('./biodigester/BiodigesterScene');
+const loadCasePacker = () => import('./case-packer/CasePackerScene');
+
+const LazyFlowWrapperScene = React.lazy(() => loadFlowWrapper());
+const LazyBiodigesterScene = React.lazy(() => loadBiodigester());
+const LazyCasePackerScene = React.lazy(() => loadCasePacker());
+
+if (typeof window !== 'undefined') {
+  window.setTimeout(() => {
+    void loadFlowWrapper();
+    void loadBiodigester();
+    void loadCasePacker();
+  }, 60);
+}
 
 export interface EquipmentCatalogItem {
   id: EquipmentId;
@@ -29,7 +59,7 @@ export interface EquipmentCatalogItem {
 export const EQUIPMENT_CATALOG: readonly EquipmentCatalogItem[] = [
   {
     id: 'flow-wrapper',
-    sliceLabel: 'Slice #1',
+    sliceLabel: '#1',
     code: 'HFFS-4200',
     name: {
       en: 'Horizontal Flow Wrapper (HFFS)',
@@ -43,7 +73,7 @@ export const EQUIPMENT_CATALOG: readonly EquipmentCatalogItem[] = [
   },
   {
     id: 'biodigester',
-    sliceLabel: 'Slice #2',
+    sliceLabel: '#2',
     code: 'AD-CSTR-520',
     name: {
       en: 'Anaerobic Biodigester (CSTR)',
@@ -53,11 +83,11 @@ export const EQUIPMENT_CATALOG: readonly EquipmentCatalogItem[] = [
       en: 'Biodigester',
       zh: '厌氧消化罐',
     },
-    available: false,
+    available: true,
   },
   {
     id: 'case-packer',
-    sliceLabel: 'Slice #3',
+    sliceLabel: '#3',
     code: 'ACP-TS-300',
     name: {
       en: 'Automatic Case Packer',
@@ -67,7 +97,7 @@ export const EQUIPMENT_CATALOG: readonly EquipmentCatalogItem[] = [
       en: 'Case Packer',
       zh: '自动装箱机',
     },
-    available: false,
+    available: true,
   },
 ];
 
@@ -77,14 +107,68 @@ export interface ActiveEquipmentBundle {
 }
 
 export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
+  const equipmentId = useSimulatorStore((s) => s.equipmentId);
   const lang = useSimulatorStore((s) => s.lang);
   const flowWrapperParams = useSimulatorStore((s) => s.flowWrapperParams);
+  const biodigesterParams = useSimulatorStore((s) => s.biodigesterParams);
+  const casePackerParams = useSimulatorStore((s) => s.casePackerParams);
+
+  if (equipmentId === 'biodigester') {
+    const bioMetrics = calculateBiodigesterMetrics(biodigesterParams);
+    const bioEnvelope = getBiodigesterEnvelope(biodigesterParams);
+    const bioPorts = getBiodigesterPorts(biodigesterParams);
+    const item = EQUIPMENT_CATALOG[1];
+
+    const solverSummary =
+      biodigesterParams.solverMode === 'byHRT'
+        ? `HRT Solver (${biodigesterParams.targetHrtDays}d → Ø${bioMetrics.effectiveDiameterM}m)`
+        : `Vol Solver (HRT ${bioMetrics.hrtDays.toFixed(1)}d)`;
+
+    return {
+      descriptor: {
+        code: item.code,
+        title: t(item.name, lang),
+        flowDirection: biodigesterParams.flowDirection,
+        solverSummary,
+        envelope: bioEnvelope,
+        specs: BIODIGESTER_SPECS,
+        metrics: bioMetrics.cards,
+        ports: bioPorts,
+        renderScene: () => React.createElement(LazyBiodigesterScene, { params: biodigesterParams }),
+      },
+      warnings: bioMetrics.warnings,
+    };
+  }
+
+  if (equipmentId === 'case-packer') {
+    const cpMetrics = calculateCasePackerMetrics(casePackerParams);
+    const cpEnvelope = getCasePackerEnvelope(casePackerParams);
+    const cpPorts = getCasePackerPorts(casePackerParams);
+    const item = EQUIPMENT_CATALOG[2];
+
+    const loadModeTag = casePackerParams.loadStyle === 'topLoad' ? 'Top-Load' : 'Side-Load';
+    const solverSummary = `${loadModeTag} · ${casePackerParams.colsC}×${casePackerParams.rowsR}×${casePackerParams.layersL} (${cpMetrics.effectiveCasesPerMin.toFixed(1)} cpm)`;
+
+    return {
+      descriptor: {
+        code: item.code,
+        title: t(item.name, lang),
+        flowDirection: casePackerParams.flowDirection,
+        solverSummary,
+        envelope: cpEnvelope,
+        specs: CASE_PACKER_SPECS,
+        metrics: cpMetrics.cards,
+        ports: cpPorts,
+        renderScene: () => React.createElement(LazyCasePackerScene, { params: casePackerParams }),
+      },
+      warnings: cpMetrics.warnings,
+    };
+  }
 
   const fwMetrics = calculateFlowWrapperMetrics(flowWrapperParams);
   const fwEnvelope = getFlowWrapperEnvelope(flowWrapperParams);
   const fwPorts = getFlowWrapperPorts(flowWrapperParams);
-
-  const catalogItem = EQUIPMENT_CATALOG[0];
+  const item = EQUIPMENT_CATALOG[0];
 
   const solverSummary =
     flowWrapperParams.solverMode === 'byShiftOutput'
@@ -93,8 +177,8 @@ export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
 
   return {
     descriptor: {
-      code: catalogItem.code,
-      title: t(catalogItem.name, lang),
+      code: item.code,
+      title: t(item.name, lang),
       flowDirection: flowWrapperParams.flowDirection,
       solverSummary,
       envelope: fwEnvelope,

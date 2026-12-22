@@ -169,6 +169,30 @@ const CadGroundReference: React.FC<{ radius: number }> = ({ radius }) => {
   );
 };
 
+class SceneChunkErrorBoundary extends React.Component<
+  { resetKey: string; children: React.ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return null;
+    }
+    return this.props.children;
+  }
+}
+
 export interface SceneViewportProps {
   descriptor: ActiveEquipmentDescriptor;
 }
@@ -268,7 +292,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = ({ descriptor }) => {
 
         <CadGroundReference radius={descriptor.envelope.boundingRadiusM} />
 
-        <Suspense fallback={null}>{descriptor.renderScene()}</Suspense>
+        <SceneChunkErrorBoundary resetKey={descriptor.code}>
+          <Suspense fallback={null}>{descriptor.renderScene()}</Suspense>
+        </SceneChunkErrorBoundary>
       </Canvas>
     </div>
   );
