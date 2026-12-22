@@ -2,6 +2,9 @@ import React from 'react';
 import {
   ArrowLeftRight,
   BoxSelect,
+  GitCommitHorizontal,
+  Layers,
+  MapPin,
   Pause,
   Play,
   RotateCcw,
@@ -10,7 +13,7 @@ import type { FlowDirection } from '../../core/types';
 import { UI_STRINGS } from '../../core/i18n';
 import { useSimulatorStore } from '../../core/store';
 
-const SPEED_OPTIONS = [0.25, 0.5, 1, 2] as const;
+const SPEED_OPTIONS = [0.5, 1, 2] as const;
 
 export interface PlaybackBarProps {
   flowDirection: FlowDirection;
@@ -26,50 +29,57 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ flowDirection }) => {
   const setActiveFlowDirection = useSimulatorStore((s) => s.setActiveFlowDirection);
   const projection = useSimulatorStore((s) => s.projection);
   const toggleProjection = useSimulatorStore((s) => s.toggleProjection);
+  const showSpecPins = useSimulatorStore((s) => s.showSpecPins);
+  const setShowSpecPins = useSimulatorStore((s) => s.setShowSpecPins);
+  const showPorts = useSimulatorStore((s) => s.showPorts);
+  const setShowPorts = useSimulatorStore((s) => s.setShowPorts);
+  const getActiveExplode = useSimulatorStore((s) => s.getActiveExplode);
+  const setActiveExplode = useSimulatorStore((s) => s.setActiveExplode);
+  const activeExplode = useSimulatorStore((s) => {
+    if (s.equipmentId === 'flow-wrapper') return s.flowWrapperParams.explode;
+    if (s.equipmentId === 'biodigester') return s.biodigesterParams.explode;
+    return s.casePackerParams.explode;
+  });
 
   const ui = UI_STRINGS[lang];
+  const isExploded = activeExplode > 0;
 
   return (
     <div
       data-testid="playback-bar"
-      className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-300/90 bg-white/95 px-3 py-1.5 shadow-lg backdrop-blur-sm"
+      className="pointer-events-auto flex flex-wrap items-center justify-center gap-1 rounded-full border border-slate-300/80 bg-white/90 px-2.5 py-1.5 shadow-lg backdrop-blur-md"
     >
       {/* Play / Pause */}
       <button
         type="button"
         data-testid="play-pause-btn"
         onClick={togglePlaying}
-        className="flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+        className="flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 cursor-pointer"
       >
-        {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+        {isPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
         <span>{isPlaying ? ui.pause : ui.play}</span>
       </button>
 
-      {/* Zero Phase Reset */}
+      {/* Zero Phase */}
       <button
         type="button"
         onClick={zeroPhase}
         title={ui.resetSim}
-        className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-700 hover:border-sky-400 hover:bg-sky-50 cursor-pointer"
+        className="flex items-center justify-center rounded-full border border-slate-200 bg-slate-50 p-1.5 text-slate-700 hover:border-sky-400 hover:bg-sky-50 cursor-pointer"
       >
-        <RotateCcw className="h-3.5 w-3.5" />
-        <span className="hidden sm:inline">{ui.resetSim}</span>
+        <RotateCcw className="h-3 w-3" />
       </button>
 
-      <div className="mx-0.5 h-4 w-px bg-slate-200" />
-
-      {/* Speed Multiplier */}
-      <div className="flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+      {/* Speed Pills */}
+      <div className="flex items-center gap-0.5 rounded-full border border-slate-200 bg-slate-100 p-0.5">
         {SPEED_OPTIONS.map((spd) => (
           <button
             key={spd}
             type="button"
             data-speed-option={spd}
             onClick={() => setPlaybackSpeed(spd)}
-            className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] font-bold transition-colors cursor-pointer ${
-              playbackSpeed === spd
-                ? 'bg-sky-600 text-white'
-                : 'text-slate-600 hover:bg-white'
+            className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold transition-colors cursor-pointer ${
+              playbackSpeed === spd ? 'bg-white text-sky-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             {spd}×
@@ -79,30 +89,76 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ flowDirection }) => {
 
       <div className="mx-0.5 h-4 w-px bg-slate-200" />
 
-      {/* Safe L2R <-> R2L flowSign Flip (Guardrail #3: zero negative scale) */}
+      {/* Flow Direction L2R <-> R2L */}
       <button
         type="button"
         data-testid="toggle-flow-direction"
-        onClick={() =>
-          setActiveFlowDirection(flowDirection === 'L2R' ? 'R2L' : 'L2R')
-        }
-        className="flex items-center gap-1 rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-800 hover:bg-sky-100 cursor-pointer"
+        onClick={() => setActiveFlowDirection(flowDirection === 'L2R' ? 'R2L' : 'L2R')}
+        className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-sky-400 hover:bg-sky-50 hover:text-sky-800 cursor-pointer"
       >
-        <ArrowLeftRight className="h-3.5 w-3.5 text-sky-600" />
-        <span>{flowDirection === 'L2R' ? ui.flowL2R : ui.flowR2L}</span>
+        <ArrowLeftRight className="h-3 w-3 text-sky-600" />
+        <span>{flowDirection === 'L2R' ? 'L → R' : 'R → L'}</span>
       </button>
 
-      {/* Perspective <-> Orthographic */}
+      <div className="mx-0.5 h-4 w-px bg-slate-200" />
+
+      {/* Quick Annotation & Explode Toggles */}
+      <button
+        type="button"
+        data-testid="dock-toggle-pins"
+        onClick={() => setShowSpecPins(!showSpecPins)}
+        title={ui.showSpecPins}
+        className={`flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+          showSpecPins
+            ? 'border-sky-500 bg-sky-50 text-sky-800'
+            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+        }`}
+      >
+        <MapPin className="h-3 w-3" />
+        <span>{lang === 'zh' ? '标号' : 'Pins'}</span>
+      </button>
+
+      <button
+        type="button"
+        data-testid="dock-toggle-ports"
+        onClick={() => setShowPorts(!showPorts)}
+        title={ui.showPorts}
+        className={`flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+          showPorts
+            ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+        }`}
+      >
+        <GitCommitHorizontal className="h-3 w-3" />
+        <span>{lang === 'zh' ? '接口' : 'Ports'}</span>
+      </button>
+
+      <button
+        type="button"
+        data-testid="dock-toggle-explode"
+        onClick={() => setActiveExplode(getActiveExplode() > 0 ? 0 : 100)}
+        title={ui.explodeLabel}
+        className={`flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+          isExploded
+            ? 'border-amber-500 bg-amber-50 text-amber-800'
+            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+        }`}
+      >
+        <Layers className="h-3 w-3" />
+        <span>{isExploded ? `${activeExplode}%` : lang === 'zh' ? '爆炸' : 'Explode'}</span>
+      </button>
+
+      <div className="mx-0.5 h-4 w-px bg-slate-200" />
+
+      {/* Persp / Ortho */}
       <button
         type="button"
         data-testid="playback-toggle-projection"
         onClick={toggleProjection}
-        className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-sky-400 hover:bg-sky-50 cursor-pointer"
+        className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-sky-400 hover:bg-sky-50 cursor-pointer"
       >
-        <BoxSelect className="h-3.5 w-3.5 text-slate-600" />
-        <span>
-          {projection === 'perspective' ? ui.perspective : ui.orthographic}
-        </span>
+        <BoxSelect className="h-3 w-3 text-slate-500" />
+        <span>{projection === 'perspective' ? ui.perspective : ui.orthographic}</span>
       </button>
     </div>
   );

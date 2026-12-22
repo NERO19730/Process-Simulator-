@@ -28,12 +28,11 @@ export interface BiodigesterSceneProps {
 const SPEC_MAP = Object.fromEntries(BIODIGESTER_SPECS.map((s) => [s.id, s]));
 const BUBBLE_COUNT = 84;
 const SLAB_HEIGHT_M = 0.26;
-const WALL_THICKNESS_M = 0.2;
+const WALL_THICKNESS_M = 0.22;
 
 /**
- * Guardrail #4: Builds a solid thick-walled cylindrical/annular sector using LatheGeometry
- * (phiStart, phiLength) PLUS exact solid radial cross-section Cap Meshes at both cut faces.
- * Zero ClippingPlane usage, zero hollow paper-shell artifacts.
+ * Guardrail #4: Solid thick-walled annular sector using LatheGeometry (phiStart, phiLength)
+ * PLUS exact solid radial cross-section Cap Meshes at both cut faces (zero ClippingPlane).
  */
 function buildSolidAnnularCutaway(
   rIn: number,
@@ -67,33 +66,21 @@ function buildSolidAnnularCutaway(
     r * Math.cos(phi),
   ];
 
-  // Face A (at phiStart): outward normal (-cos phiA, 0, +sin phiA)
   const a0 = pt(rIn, y0, phiA);
   const a1 = pt(rOut, y0, phiA);
   const a2 = pt(rOut, y1, phiA);
   const a3 = pt(rIn, y1, phiA);
 
-  // Face B (at phiStart + phiLength): outward normal (+cos phiB, 0, -sin phiB)
   const b0 = pt(rIn, y0, phiB);
   const b1 = pt(rOut, y0, phiB);
   const b2 = pt(rOut, y1, phiB);
   const b3 = pt(rIn, y1, phiB);
 
   const positions = new Float32Array([
-    // Quad A (two triangles)
-    ...a0,
-    ...a1,
-    ...a2,
-    ...a0,
-    ...a2,
-    ...a3,
-    // Quad B (reversed winding for outward normal)
-    ...b0,
-    ...b2,
-    ...b1,
-    ...b0,
-    ...b3,
-    ...b2,
+    ...a0, ...a1, ...a2,
+    ...a0, ...a2, ...a3,
+    ...b0, ...b2, ...b1,
+    ...b0, ...b3, ...b2,
   ]);
 
   const capGeom = new THREE.BufferGeometry();
@@ -103,9 +90,49 @@ function buildSolidAnnularCutaway(
   return { bodyGeom, capGeom };
 }
 
+/**
+ * Hemispherical membrane dome built with LatheGeometry so its (r*sin(phi), y, r*cos(phi))
+ * azimuth matches buildSolidAnnularCutaway with zero rotation offset and seats flush at y = 0.
+ */
+function buildDomeLathe(
+  radius: number,
+  phiStart: number,
+  phiLength: number,
+  radialSegments = 48,
+  latSegments = 18,
+): THREE.LatheGeometry {
+  const pts: THREE.Vector2[] = [];
+  for (let i = 0; i <= latSegments; i++) {
+    const theta = (Math.PI * 0.5) * (1 - i / latSegments);
+    pts.push(
+      new THREE.Vector2(Math.max(0.002, radius * Math.sin(theta)), radius * Math.cos(theta)),
+    );
+  }
+  return new THREE.LatheGeometry(pts, radialSegments, phiStart, phiLength);
+}
+
+/**
+ * Helper to create a structural beam connecting two 3D points (no floating stubs!).
+ */
+function buildStrutTransform(
+  a: [number, number, number],
+  b: [number, number, number],
+): { position: [number, number, number]; quaternion: THREE.Quaternion; length: number } {
+  const va = new THREE.Vector3(...a);
+  const vb = new THREE.Vector3(...b);
+  const mid = va.clone().add(vb).multiplyScalar(0.5);
+  const dir = vb.clone().sub(va);
+  const length = dir.length();
+  const q = new THREE.Quaternion().setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0),
+    dir.normalize(),
+  );
+  return { position: [mid.x, mid.y, mid.z], quaternion: q, length };
+}
+
 interface BubbleSeed {
   rNorm: number;
-  theta0: number;
+  phiFrac: number; // strictly inside [0.06, 0.94] of intact phiLength!
   speed: number;
   phase: number;
   radius: number;
@@ -134,16 +161,19 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
   const fillFrac = Math.max(0.65, Math.min(0.88, params.liquidFillPct / 100));
   const liqH = effectiveHeightM * fillFrac;
 
+  // Center cutaway opening cleanly facing +Z camera (phi = 0 is +Z in LatheGeometry)
   const cutawayRad = (Math.min(210, Math.max(0, params.cutawayAngleDeg)) * Math.PI) / 180;
   const phiStart = cutawayRad / 2;
   const phiLength = Math.max(0.4, Math.PI * 2 - cutawayRad);
+  const phiMid = phiStart + phiLength * 0.5;
+  const isCutOpen = cutawayRad > 0.05;
 
   const agitatorRef = useRef<THREE.Group | null>(null);
   const innerGasBagRef = useRef<THREE.Mesh | null>(null);
   const bubbleMeshRef = useRef<THREE.InstancedMesh | null>(null);
   const dummyObj = useMemo(() => new THREE.Object3D(), []);
 
-  // Deterministic bubble seeds
+  // Deterministic bubble seeds strictly confined inside the intact liquid wedge
   const bubbleSeeds = useMemo<BubbleSeed[]>(() => {
     const arr: BubbleSeed[] = [];
     for (let i = 0; i < BUBBLE_COUNT; i++) {
@@ -151,11 +181,11 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
       const s2 = ((i * 41 + 7) % 89) / 89;
       const s3 = ((i * 29 + 53) % 83) / 83;
       arr.push({
-        rNorm: 0.16 + 0.74 * Math.sqrt(s1),
-        theta0: s2 * Math.PI * 2,
+        rNorm: 0.16 + 0.72 * Math.sqrt(s1),
+        phiFrac: 0.06 + 0.88 * s2,
         speed: 0.24 + s3 * 0.34,
         phase: (i / BUBBLE_COUNT) % 1,
-        radius: 0.028 + s2 * 0.032,
+        radius: 0.026 + s2 * 0.028,
       });
     }
     return arr;
@@ -167,42 +197,29 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
     const scumTop = liqH;
     const gasTop = effectiveHeightM - 0.04;
 
-    const shell = buildSolidAnnularCutaway(
-      rIn,
-      rOut,
-      0,
-      effectiveHeightM,
+    const shell = buildSolidAnnularCutaway(rIn, rOut, 0, effectiveHeightM, phiStart, phiLength, 56);
+    const curb = buildSolidAnnularCutaway(
+      rIn - 0.02,
+      rOut + 0.08,
+      effectiveHeightM - 0.12,
+      effectiveHeightM + 0.04,
       phiStart,
       phiLength,
       56,
     );
-    const grit = buildSolidAnnularCutaway(
-      0.09,
-      rIn - 0.015,
-      0.02,
-      gritTop,
+    const claddingBand = buildSolidAnnularCutaway(
+      rOut + 0.002,
+      rOut + 0.028,
+      effectiveHeightM * 0.48,
+      effectiveHeightM * 0.54,
       phiStart,
       phiLength,
-      44,
+      56,
     );
-    const slurry = buildSolidAnnularCutaway(
-      0.09,
-      rIn - 0.015,
-      gritTop,
-      slurryTop,
-      phiStart,
-      phiLength,
-      44,
-    );
-    const scum = buildSolidAnnularCutaway(
-      0.09,
-      rIn - 0.015,
-      slurryTop,
-      scumTop,
-      phiStart,
-      phiLength,
-      44,
-    );
+
+    const grit = buildSolidAnnularCutaway(0.09, rIn - 0.015, 0.02, gritTop, phiStart, phiLength, 44);
+    const slurry = buildSolidAnnularCutaway(0.09, rIn - 0.015, gritTop, slurryTop, phiStart, phiLength, 44);
+    const scum = buildSolidAnnularCutaway(0.09, rIn - 0.015, slurryTop, scumTop, phiStart, phiLength, 44);
     const gasZone = buildSolidAnnularCutaway(
       0.09,
       rIn - 0.02,
@@ -213,34 +230,94 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
       40,
     );
 
-    // Helical heating coil loops inside tank perimeter
+    // 4 Stacked Horizontal C-Shaped Wall-Mounted Heating Coils (strictly inside intact wall!)
     const coilRadius = rIn - 0.11;
-    const coilCurvePoints: THREE.Vector3[] = [];
-    const turns = 3.5;
-    const steps = 110;
-    for (let i = 0; i <= steps; i++) {
-      const frac = i / steps;
-      const angle = phiStart + 0.08 + frac * turns * Math.min(phiLength - 0.16, Math.PI * 1.85);
-      const y = 0.45 + frac * (liqH * 0.68);
-      coilCurvePoints.push(
-        new THREE.Vector3(coilRadius * Math.sin(angle), y, coilRadius * Math.cos(angle)),
-      );
-    }
-    const coilCurve = new THREE.CatmullRomCurve3(coilCurvePoints);
-    const heatingCoilTube = new THREE.TubeGeometry(coilCurve, 96, 0.036, 10, false);
+    const coilMargin = isCutOpen ? 0.09 : 0.02;
+    const coilArcLen = Math.max(0.4, phiLength - coilMargin * 2);
+    const coilArcStart = phiStart + coilMargin;
+    const coilLevels = [0.22, 0.38, 0.54, 0.7].map((f) => liqH * f);
+    const cCoilGeoms = coilLevels.map((yLevel) => {
+      const pts: THREE.Vector3[] = [];
+      const steps = 40;
+      for (let i = 0; i <= steps; i++) {
+        const phi = coilArcStart + (coilArcLen * i) / steps;
+        pts.push(new THREE.Vector3(coilRadius * Math.sin(phi), yLevel, coilRadius * Math.cos(phi)));
+      }
+      const curve = new THREE.CatmullRomCurve3(pts);
+      return new THREE.TubeGeometry(curve, 44, 0.036, 10, false);
+    });
+
+    // Tapered Hydrofoil Agitator Blade (ExtrudeGeometry) — tip strictly clear of heating coils!
+    const bladeLen = Math.max(0.55, rIn * 0.58);
+    const bladeShape = new THREE.Shape();
+    bladeShape.moveTo(0.08, -0.09);
+    bladeShape.lineTo(bladeLen, -0.045);
+    bladeShape.lineTo(bladeLen, 0.045);
+    bladeShape.lineTo(0.08, 0.09);
+    bladeShape.closePath();
+    const hydrofoilBlade = new THREE.ExtrudeGeometry(bladeShape, {
+      depth: 0.024,
+      bevelEnabled: false,
+    });
+    hydrofoilBlade.translate(0, 0, -0.012);
+
+    // Intact-Wall-Anchored Agitator Bridge Struts (anchored on solid curb ring at 22% & 78% of intact arc)
+    const rAnchor = (rIn + rOut) * 0.5;
+    const phiAnchorL = phiStart + phiLength * 0.22;
+    const phiAnchorR = phiStart + phiLength * 0.78;
+    const yCurbTop = SLAB_HEIGHT_M + effectiveHeightM + 0.04;
+    const yHubPedestal = SLAB_HEIGHT_M + effectiveHeightM + 0.14;
+    const strutL = buildStrutTransform(
+      [rAnchor * Math.sin(phiAnchorL), yCurbTop, rAnchor * Math.cos(phiAnchorL)],
+      [0, yHubPedestal, 0],
+    );
+    const strutR = buildStrutTransform(
+      [rAnchor * Math.sin(phiAnchorR), yCurbTop, rAnchor * Math.cos(phiAnchorR)],
+      [0, yHubPedestal, 0],
+    );
+
+    // Flanged 90-degree Elbow Feed Pipe (-flowSign) & Effluent Pipe (+flowSign) meeting intact rear-side wall
+    const wallNozzleZ = -0.78;
+    const wallNozzleX = Math.sqrt(Math.max(0.25, rOut * rOut - wallNozzleZ * wallNozzleZ));
+    const feedPortX = rOut + 0.78;
+    const feedCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-feedPortX * flowSign, 0.9, 0),
+      new THREE.Vector3(-(rOut + 0.45) * flowSign, 0.9, -0.22),
+      new THREE.Vector3(-(rOut + 0.24) * flowSign, 0.9, wallNozzleZ),
+      new THREE.Vector3(-wallNozzleX * flowSign, 0.9, wallNozzleZ),
+    ]);
+    const feedElbowPipe = new THREE.TubeGeometry(feedCurve, 28, 0.062, 12, false);
+
+    const effCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(wallNozzleX * flowSign, 0.9, wallNozzleZ),
+      new THREE.Vector3((rOut + 0.26) * flowSign, 0.9, wallNozzleZ),
+      new THREE.Vector3((rOut + 0.48) * flowSign, 0.9, -0.22),
+      new THREE.Vector3(feedPortX * flowSign, 0.9, 0),
+    ]);
+    const effluentElbowPipe = new THREE.TubeGeometry(effCurve, 28, 0.066, 12, false);
+
+    const gasTakeoffY = SLAB_HEIGHT_M + effectiveHeightM * 0.86;
+    const gasCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(wallNozzleX * flowSign, gasTakeoffY, wallNozzleZ),
+      new THREE.Vector3((rOut + 0.36) * flowSign, gasTakeoffY, wallNozzleZ),
+      new THREE.Vector3((rOut + 0.56) * flowSign, gasTakeoffY - 0.16, wallNozzleZ),
+      new THREE.Vector3((rOut + 0.78) * flowSign, gasTakeoffY, wallNozzleZ),
+    ]);
+    const gasElbowPipe = new THREE.TubeGeometry(gasCurve, 24, 0.048, 12, false);
 
     const domeH = effectiveDiameterM * 0.28;
 
     return {
-      foundationPad: new THREE.CylinderGeometry(rOut + 0.36, rOut + 0.44, SLAB_HEIGHT_M, 48),
+      foundationPad: new THREE.CylinderGeometry(rOut + 0.4, rOut + 0.48, SLAB_HEIGHT_M, 52),
       shellBody: shell.bodyGeom,
       shellCap: shell.capGeom,
-      topCurbRing: new THREE.TorusGeometry(
-        (rIn + rOut) * 0.5,
-        WALL_THICKNESS_M * 0.52,
-        12,
-        48,
-      ),
+      curbBody: curb.bodyGeom,
+      curbCap: curb.capGeom,
+      claddingBody: claddingBand.bodyGeom,
+      claddingCap: claddingBand.capGeom,
+      manwayRing: new THREE.CylinderGeometry(0.32, 0.32, 0.16, 22),
+      ladderRail: new THREE.CylinderGeometry(0.018, 0.018, effectiveHeightM + 0.18, 10),
+      ladderRung: new THREE.CylinderGeometry(0.011, 0.011, 0.42, 8),
 
       gritBody: grit.bodyGeom,
       gritCap: grit.capGeom,
@@ -250,66 +327,79 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
       scumCap: scum.capGeom,
       gasBody: gasZone.bodyGeom,
 
-      // Agitator
-      driveMotor: new THREE.CylinderGeometry(0.18, 0.2, 0.52, 20),
-      agitatorBridge: new THREE.BoxGeometry(effectiveDiameterM * 0.92, 0.14, 0.28),
-      agitatorShaft: new THREE.CylinderGeometry(0.055, 0.055, effectiveHeightM + 0.35, 18),
-      agitatorHub: new THREE.CylinderGeometry(0.12, 0.12, 0.14, 18),
-      agitatorBlade: new THREE.BoxGeometry(rIn * 0.72, 0.16, 0.028),
+      // Agitator & Anchored Bridge
+      bridgeStrutL: new THREE.BoxGeometry(0.14, strutL.length, 0.18),
+      bridgeStrutR: new THREE.BoxGeometry(0.14, strutR.length, 0.18),
+      bridgeAnchorPad: new THREE.BoxGeometry(0.28, 0.06, 0.28),
+      hubPedestal: new THREE.CylinderGeometry(0.26, 0.3, 0.14, 22),
+      driveMotor: new THREE.CylinderGeometry(0.19, 0.21, 0.52, 20),
+      agitatorShaft: new THREE.CylinderGeometry(0.056, 0.056, effectiveHeightM + 0.38, 18),
+      agitatorHub: new THREE.CylinderGeometry(0.13, 0.13, 0.14, 18),
+      hydrofoilBlade,
+      bafflePlate: new THREE.BoxGeometry(0.026, liqH * 0.78, 0.22),
 
-      // Heating Coil
-      heatingCoilTube,
+      // C-Coils & Vertical Supply/Return Manifolds
+      cCoilGeoms,
+      coilManifoldVert: new THREE.CylinderGeometry(0.044, 0.044, coilLevels[3] - coilLevels[0] + 0.2, 12),
 
       // Bubbles
       bubbleSphere: new THREE.SphereGeometry(1, 10, 10),
 
-      // Feed Manifold (-flowSign)
-      pumpSkid: new THREE.BoxGeometry(0.75, 0.12, 0.52),
-      pumpStator: new THREE.CylinderGeometry(0.11, 0.11, 0.62, 18),
+      // Piping & Skids
+      pumpSkid: new THREE.BoxGeometry(0.76, 0.12, 0.56),
+      pumpStator: new THREE.CylinderGeometry(0.11, 0.11, 0.58, 18),
       feedHopper: new THREE.CylinderGeometry(0.24, 0.12, 0.38, 18),
-      feedPipeHoriz: new THREE.CylinderGeometry(0.065, 0.065, 0.75, 16),
-      feedPipeRise: new THREE.CylinderGeometry(0.065, 0.065, 1.05, 16),
-
-      // Effluent & Gas Conditioning Skid (+flowSign)
-      syphonPipeVert: new THREE.CylinderGeometry(0.075, 0.075, liqH * 0.85, 16),
-      condensatePot: new THREE.CylinderGeometry(0.18, 0.18, 0.78, 20),
-      gasTakeoffPipe: new THREE.CylinderGeometry(0.05, 0.05, 0.85, 14),
-
-      // Double-Membrane Biogas Dome
-      outerDome: new THREE.SphereGeometry(
-        rOut,
-        40,
-        22,
-        phiStart,
-        phiLength,
-        0,
-        Math.PI * 0.48,
+      feedElbowPipe,
+      effluentElbowPipe,
+      gasElbowPipe,
+      nozzleFlange: new THREE.CylinderGeometry(0.13, 0.13, 0.04, 18),
+      condensatePot: new THREE.CylinderGeometry(0.2, 0.2, 0.82, 22),
+      condensateBaseFlange: new THREE.CylinderGeometry(0.26, 0.26, 0.04, 22),
+      condensateDropPipe: new THREE.CylinderGeometry(
+        0.036,
+        0.036,
+        Math.max(0.4, gasTakeoffY - 0.16 - 0.82),
+        12,
       ),
-      innerGasCushion: new THREE.SphereGeometry(
-        rIn * 0.96,
-        36,
-        18,
-        0,
-        Math.PI * 2,
-        0,
-        Math.PI * 0.45,
-      ),
-      prvValve: new THREE.CylinderGeometry(0.07, 0.09, 0.32, 16),
+      syphonStandpipe: new THREE.CylinderGeometry(0.08, 0.08, liqH * 0.65, 16),
+
+      // Double-Membrane Dome & Anchored PRV
+      outerDome: buildDomeLathe(rOut, phiStart, phiLength, 48, 20),
+      innerGasCushion: buildDomeLathe(rIn * 0.96, phiStart, phiLength, 40, 16),
+      prvRiser: new THREE.CylinderGeometry(0.055, 0.055, 0.38, 14),
+      prvBody: new THREE.CylinderGeometry(0.1, 0.11, 0.26, 18),
+
+      strutL,
+      strutR,
+      coilRadius,
+      coilArcStart,
+      coilArcLen,
+      coilLevels,
+      wallNozzleX,
+      wallNozzleZ,
+      gasTakeoffY,
       domeScaleY: domeH / rOut,
+      phiAnchorL,
+      phiAnchorR,
+      rAnchor,
     };
-  }, [effectiveDiameterM, effectiveHeightM, rIn, rOut, liqH, phiStart, phiLength]);
+  }, [effectiveDiameterM, effectiveHeightM, rIn, rOut, liqH, phiStart, phiLength, isCutOpen, flowSign]);
 
   useEffect(() => {
     return () => {
       Object.values(geoms).forEach((val) => {
         if (val instanceof THREE.BufferGeometry) {
           val.dispose();
+        } else if (Array.isArray(val)) {
+          val.forEach((item) => {
+            if (item instanceof THREE.BufferGeometry) item.dispose();
+          });
         }
       });
     };
   }, [geoms]);
 
-  // Guardrail #8: Pure deterministic simTime animation
+  // Guardrail #8: Pure deterministic simTime animation with bubbles confined inside intact wedge
   useFrame(() => {
     const tSec = simClock.time;
     const omegaRadSec = (params.agitatorRpm * Math.PI * 2) / 60;
@@ -318,28 +408,29 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
       agitatorRef.current.rotation.y = tSec * omegaRadSec * flowSign;
     }
 
-    // Subtle breathing of inner biogas membrane cushion based on gas yield
     if (innerGasBagRef.current) {
-      const breath = 0.82 + 0.08 * Math.sin(tSec * 1.4);
+      const breath = 0.84 + 0.06 * Math.sin(tSec * 1.3);
       innerGasBagRef.current.scale.set(1, geoms.domeScaleY * breath, 1);
     }
 
-    // Rising & swirling biogas bubbles via InstancedMesh
     const inst = bubbleMeshRef.current;
     if (inst) {
-      const gasRateBoost = Math.min(2.2, Math.max(0.5, derived.dailyBiogasNm3d / 1400));
-      const minY = SLAB_HEIGHT_M + liqH * 0.14;
-      const travelH = Math.max(0.5, liqH * 0.86);
+      const gasRateBoost = Math.min(2.2, Math.max(0.55, derived.dailyBiogasNm3d / 550));
+      const minY = SLAB_HEIGHT_M + liqH * 0.15;
+      const travelH = Math.max(0.5, liqH * 0.82);
 
       for (let i = 0; i < BUBBLE_COUNT; i++) {
         const b = bubbleSeeds[i];
-        const progress = (b.phase + tSec * b.speed * 0.28 * gasRateBoost) % 1;
+        const progress = (b.phase + tSec * b.speed * 0.25 * gasRateBoost) % 1;
         const y = minY + progress * travelH;
-        const r = b.rNorm * (rIn - 0.18);
-        const swirlAngle = b.theta0 + tSec * omegaRadSec * 0.28 * flowSign + progress * 0.9;
+        const r = b.rNorm * (rIn - 0.24);
+        // Gentle oscillation strictly INSIDE [phiStart + 0.08, phiStart + phiLength - 0.08]
+        const wobble = Math.sin(tSec * 1.2 + i) * 0.03;
+        const clampedFrac = Math.min(0.94, Math.max(0.06, b.phiFrac + wobble));
+        const phi = phiStart + clampedFrac * phiLength;
 
-        dummyObj.position.set(r * Math.sin(swirlAngle), y, r * Math.cos(swirlAngle));
-        const grow = b.radius * (0.75 + 0.55 * progress);
+        dummyObj.position.set(r * Math.sin(phi), y, r * Math.cos(phi));
+        const grow = b.radius * (0.72 + 0.52 * progress);
         dummyObj.scale.set(grow, grow, grow);
         dummyObj.updateMatrix();
         inst.setMatrixAt(i, dummyObj.matrix);
@@ -359,9 +450,13 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
     setSelectedSpecId(selectedSpecId === id ? null : id);
   };
 
+  const phiPrv = phiStart + phiLength * 0.72;
+  const phiManway = phiStart + phiLength * 0.5;
+  const phiLadder = phiStart + phiLength * 0.4;
+
   return (
     <group name="BiodigesterAssembly">
-      {/* ① Reinforced Concrete Ring Foundation */}
+      {/* ① Reinforced Concrete Foundation Pad */}
       <group position={getOffset('foundation-pad')}>
         <TechnicalMesh
           geometry={geoms.foundationPad}
@@ -381,7 +476,7 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
         />
       </group>
 
-      {/* ② Double-Wall Insulated Digester Shell (LatheGeometry thetaLength + Solid Radial Cap Mesh) */}
+      {/* ② Double-Wall Insulated Digester Shell + Concrete Curb + Manway & Ladder */}
       <group position={getOffset('insulated-shell')}>
         <group position={[0, SLAB_HEIGHT_M, 0]}>
           <TechnicalMesh
@@ -402,6 +497,63 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
               onSelect={selectHandler('insulated-shell')}
             />
           )}
+          <TechnicalMesh
+            geometry={geoms.curbBody}
+            color={CAD_PALETTE.frameBaseDark}
+            edgeThreshold={EDGE_THRESHOLD.CURVED}
+            doubleSided
+          />
+          {geoms.curbCap && (
+            <TechnicalMesh geometry={geoms.curbCap} color="#475569" edgeThreshold={12} doubleSided />
+          )}
+          <TechnicalMesh
+            geometry={geoms.claddingBody}
+            color="#64748B"
+            edgeThreshold={EDGE_THRESHOLD.CURVED}
+            doubleSided
+          />
+
+          {/* Exterior Bolted Manway Hatch on intact rear wall */}
+          <group
+            position={[(rOut + 0.04) * Math.sin(phiManway), 1.05, (rOut + 0.04) * Math.cos(phiManway)]}
+            rotation={[0, phiManway, 0]}
+          >
+            <TechnicalMesh
+              geometry={geoms.manwayRing}
+              color={CAD_PALETTE.stainlessPolished}
+              rotation={[Math.PI / 2, 0, 0]}
+              edgeThreshold={EDGE_THRESHOLD.CURVED}
+            />
+          </group>
+
+          {/* Exterior Vertical Access Ladder */}
+          <group
+            position={[(rOut + 0.14) * Math.sin(phiLadder), effectiveHeightM * 0.5, (rOut + 0.14) * Math.cos(phiLadder)]}
+            rotation={[0, phiLadder, 0]}
+          >
+            {[-0.21, 0.21].map((dx, i) => (
+              <TechnicalMesh
+                key={i}
+                geometry={geoms.ladderRail}
+                color={CAD_PALETTE.hmiSlate}
+                position={[dx, 0, 0]}
+                edges={false}
+              />
+            ))}
+            {Array.from({ length: Math.max(4, Math.floor(effectiveHeightM / 0.55)) }).map((_, i, arr) => {
+              const ly = -effectiveHeightM * 0.42 + (i / Math.max(1, arr.length - 1)) * (effectiveHeightM * 0.84);
+              return (
+                <TechnicalMesh
+                  key={i}
+                  geometry={geoms.ladderRung}
+                  color={CAD_PALETTE.hmiSlate}
+                  position={[0, ly, 0]}
+                  rotation={[0, 0, Math.PI / 2]}
+                  edges={false}
+                />
+              );
+            })}
+          </group>
         </group>
 
         <SpecPin3D
@@ -414,13 +566,14 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
         />
       </group>
 
-      {/* ③ 4-Layer Stratified Media & InstancedMesh Rising Biogas Bubbles */}
+      {/* ③ 4-Layer Stratified Media & Sector-Confined Rising Biogas Bubbles */}
       <group position={getOffset('stratified-media')}>
         <group position={[0, SLAB_HEIGHT_M, 0]}>
-          {/* Layer 1: Bottom Mineral Grit & Settled Heavy Sludge */}
           <TechnicalMesh
             geometry={geoms.gritBody}
             color={CAD_PALETTE.gritLayer}
+            opacity={0.78}
+            renderOrder={RENDER_ORDER.INTERNAL_MEDIA}
             edgeThreshold={EDGE_THRESHOLD.CURVED}
             doubleSided
             onSelect={selectHandler('stratified-media')}
@@ -429,16 +582,18 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
             <TechnicalMesh
               geometry={geoms.gritCap}
               color="#334155"
+              opacity={0.72}
+              renderOrder={RENDER_ORDER.INTERNAL_MEDIA}
               edgeThreshold={15}
               doubleSided
-              onSelect={selectHandler('stratified-media')}
             />
           )}
 
-          {/* Layer 2: Active Anaerobic Digestion Slurry */}
           <TechnicalMesh
             geometry={geoms.slurryBody}
             color={CAD_PALETTE.slurryDark}
+            opacity={0.34}
+            renderOrder={RENDER_ORDER.INTERNAL_MEDIA}
             edgeThreshold={EDGE_THRESHOLD.CURVED}
             doubleSided
             selected={selectedSpecId === 'stratified-media'}
@@ -448,52 +603,52 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
             <TechnicalMesh
               geometry={geoms.slurryCap}
               color="#92400E"
+              opacity={0.32}
+              renderOrder={RENDER_ORDER.INTERNAL_MEDIA}
               edgeThreshold={15}
               doubleSided
-              selected={selectedSpecId === 'stratified-media'}
-              onSelect={selectHandler('stratified-media')}
             />
           )}
 
-          {/* Layer 3: Upper Floating Scum & Foam Blanket */}
           <TechnicalMesh
             geometry={geoms.scumBody}
             color={CAD_PALETTE.scumAmber}
+            opacity={0.58}
+            renderOrder={RENDER_ORDER.INTERNAL_MEDIA}
             edgeThreshold={EDGE_THRESHOLD.CURVED}
             doubleSided
-            onSelect={selectHandler('stratified-media')}
           />
           {geoms.scumCap && (
             <TechnicalMesh
               geometry={geoms.scumCap}
               color="#F59E0B"
+              opacity={0.55}
+              renderOrder={RENDER_ORDER.INTERNAL_MEDIA}
               edgeThreshold={15}
               doubleSided
-              onSelect={selectHandler('stratified-media')}
             />
           )}
 
-          {/* Layer 4: Upper CH4/CO2 Biogas Headspace */}
           <TechnicalMesh
             geometry={geoms.gasBody}
             color="#38BDF8"
-            opacity={0.18}
+            opacity={0.14}
             renderOrder={RENDER_ORDER.INTERNAL_MEDIA}
             edges={false}
             doubleSided
           />
         </group>
 
-        {/* 84 Rising Biogas Bubbles (InstancedMesh) */}
+        {/* 84 Sector-Confined Rising Biogas Bubbles (clearly visible inside translucent liquid!) */}
         <instancedMesh
           ref={bubbleMeshRef}
           args={[geoms.bubbleSphere, undefined, BUBBLE_COUNT]}
-          renderOrder={RENDER_ORDER.PACKAGING_FILM}
+          renderOrder={RENDER_ORDER.OPAQUE}
         >
           <meshStandardMaterial
             color="#7DD3FC"
             emissive="#0284C7"
-            emissiveIntensity={0.22}
+            emissiveIntensity={0.24}
             roughness={0.2}
             metalness={0.05}
           />
@@ -502,43 +657,84 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
         <SpecPin3D
           spec={SPEC_MAP['stratified-media']}
           lang={lang}
-          position={[rIn * 0.48, SLAB_HEIGHT_M + liqH * 0.52, rIn * 0.42]}
+          position={[rIn * 0.45 * Math.sin(phiMid), SLAB_HEIGHT_M + liqH * 0.52, rIn * 0.45 * Math.cos(phiMid)]}
           selected={selectedSpecId === 'stratified-media'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ④ Central Top-Entry Dual-Stage Hydrofoil Agitator */}
+      {/* ④ Intact-Wall-Anchored Agitator Bridge, Baffles & Tapered Hydrofoil Agitator */}
       <group position={getOffset('central-agitator')}>
+        {/* V-shaped bridge legs anchored strictly on the intact rear curb ring (ZERO floating ends!) */}
+        <mesh
+          geometry={geoms.bridgeStrutL}
+          position={geoms.strutL.position}
+          quaternion={geoms.strutL.quaternion}
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedSpecId('central-agitator');
+          }}
+        >
+          <meshStandardMaterial color={CAD_PALETTE.stainlessPolished} roughness={0.55} metalness={0.2} />
+        </mesh>
+        <mesh
+          geometry={geoms.bridgeStrutR}
+          position={geoms.strutR.position}
+          quaternion={geoms.strutR.quaternion}
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedSpecId('central-agitator');
+          }}
+        >
+          <meshStandardMaterial color={CAD_PALETTE.stainlessPolished} roughness={0.55} metalness={0.2} />
+        </mesh>
+        {[geoms.phiAnchorL, geoms.phiAnchorR].map((phi, i) => (
+          <TechnicalMesh
+            key={i}
+            geometry={geoms.bridgeAnchorPad}
+            color={CAD_PALETTE.frameBaseDark}
+            position={[geoms.rAnchor * Math.sin(phi), SLAB_HEIGHT_M + effectiveHeightM + 0.05, geoms.rAnchor * Math.cos(phi)]}
+          />
+        ))}
+        {/* Anti-vortex interior baffles on intact rear wall */}
+        {[phiStart + phiLength * 0.35, phiStart + phiLength * 0.65].map((phi, i) => (
+          <group
+            key={i}
+            position={[(rIn - 0.14) * Math.sin(phi), SLAB_HEIGHT_M + liqH * 0.45, (rIn - 0.14) * Math.cos(phi)]}
+            rotation={[0, phi, 0]}
+          >
+            <TechnicalMesh geometry={geoms.bafflePlate} color={CAD_PALETTE.frameBaseDark} />
+          </group>
+        ))}
+
+        {/* Top Gearbox Pedestal & Drive Motor */}
         <TechnicalMesh
-          geometry={geoms.agitatorBridge}
-          color={CAD_PALETTE.stainlessPolished}
-          position={[0, SLAB_HEIGHT_M + effectiveHeightM + 0.07, 0]}
-          selected={selectedSpecId === 'central-agitator'}
-          onSelect={selectHandler('central-agitator')}
+          geometry={geoms.hubPedestal}
+          color={CAD_PALETTE.frameBaseDark}
+          position={[0, SLAB_HEIGHT_M + effectiveHeightM + 0.14, 0]}
+          edgeThreshold={EDGE_THRESHOLD.CURVED}
         />
         <TechnicalMesh
           geometry={geoms.driveMotor}
           color={CAD_PALETTE.beltFoodBlue}
-          position={[0, SLAB_HEIGHT_M + effectiveHeightM + 0.4, 0]}
+          position={[0, SLAB_HEIGHT_M + effectiveHeightM + 0.46, 0]}
           edgeThreshold={EDGE_THRESHOLD.CURVED}
           selected={selectedSpecId === 'central-agitator'}
           onSelect={selectHandler('central-agitator')}
         />
 
+        {/* Rotating Shaft & Dual-Stage Pitched Hydrofoil Blades */}
         <group ref={agitatorRef} position={[0, SLAB_HEIGHT_M, 0]}>
           <TechnicalMesh
             geometry={geoms.agitatorShaft}
             color={CAD_PALETTE.stainlessPolished}
-            position={[0, effectiveHeightM * 0.52, 0]}
+            position={[0, effectiveHeightM * 0.54, 0]}
             edgeThreshold={EDGE_THRESHOLD.CURVED}
             onSelect={selectHandler('central-agitator')}
           />
-
-          {/* Lower Mixing Impeller + Upper Scum-Breaking Impeller */}
-          {[liqH * 0.34, liqH * 0.82].map((impY, stageIdx) => (
-            <group key={stageIdx} position={[0, impY, 0]} rotation={[0, stageIdx * 0.8, 0]}>
+          {[liqH * 0.34, liqH * 0.8].map((impY, stageIdx) => (
+            <group key={stageIdx} position={[0, impY, 0]} rotation={[0, stageIdx * 0.9, 0]}>
               <TechnicalMesh
                 geometry={geoms.agitatorHub}
                 color={CAD_PALETTE.copperHeat}
@@ -548,10 +744,9 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
               {[0, (Math.PI * 2) / 3, (Math.PI * 4) / 3].map((ang, bIdx) => (
                 <group key={bIdx} rotation={[0, ang, 0]}>
                   <TechnicalMesh
-                    geometry={geoms.agitatorBlade}
+                    geometry={geoms.hydrofoilBlade}
                     color={CAD_PALETTE.copperHeat}
-                    position={[rIn * 0.38, 0, 0]}
-                    rotation={[0.42, 0, 0]}
+                    rotation={[0.45, 0, 0]}
                     selected={selectedSpecId === 'central-agitator'}
                     onSelect={selectHandler('central-agitator')}
                   />
@@ -564,48 +759,69 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
         <SpecPin3D
           spec={SPEC_MAP['central-agitator']}
           lang={lang}
-          position={[0.22, SLAB_HEIGHT_M + effectiveHeightM + 0.65, 0.2]}
+          position={[0.22, SLAB_HEIGHT_M + effectiveHeightM + 0.68, 0.2]}
           selected={selectedSpecId === 'central-agitator'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ⑤ Internal Perimeter Hot-Water Heating Coil */}
+      {/* ⑤ Wall-Mounted C-Shaped Heating Coil Manifolds (ZERO midair loops!) */}
       <group position={getOffset('heating-coil')}>
         <group position={[0, SLAB_HEIGHT_M, 0]}>
-          <TechnicalMesh
-            geometry={geoms.heatingCoilTube}
-            color={CAD_PALETTE.crimsonSeal}
-            edges={false}
-            selected={selectedSpecId === 'heating-coil'}
-            onSelect={selectHandler('heating-coil')}
-          />
+          {geoms.cCoilGeoms.map((g, idx) => (
+            <TechnicalMesh
+              key={idx}
+              geometry={g}
+              color={CAD_PALETTE.crimsonSeal}
+              edges={false}
+              selected={selectedSpecId === 'heating-coil'}
+              onSelect={selectHandler('heating-coil')}
+            />
+          ))}
+          {/* Vertical Supply & Return Manifold Risers connecting C-loop ends */}
+          {[geoms.coilArcStart, geoms.coilArcStart + geoms.coilArcLen].map((phi, i) => (
+            <TechnicalMesh
+              key={i}
+              geometry={geoms.coilManifoldVert}
+              color={CAD_PALETTE.copperHeat}
+              position={[
+                geoms.coilRadius * Math.sin(phi),
+                (geoms.coilLevels[0] + geoms.coilLevels[3]) * 0.5,
+                geoms.coilRadius * Math.cos(phi),
+              ]}
+              edges={false}
+            />
+          ))}
         </group>
 
         <SpecPin3D
           spec={SPEC_MAP['heating-coil']}
           lang={lang}
-          position={[-rIn * 0.62, SLAB_HEIGHT_M + liqH * 0.62, 0.15]}
+          position={[
+            geoms.coilRadius * Math.sin(phiStart + 0.35),
+            SLAB_HEIGHT_M + geoms.coilLevels[2],
+            geoms.coilRadius * Math.cos(phiStart + 0.35),
+          ]}
           selected={selectedSpecId === 'heating-coil'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ⑥ Progressive Cavity Feed Pump & Submerged Inlet Pipe (-flowSign side) */}
+      {/* ⑥ Feed Pump Skid & Flanged 90° Elbow Pipe (-flowSign) */}
       <group position={getOffset('feed-manifold')}>
         <TechnicalMesh
           geometry={geoms.pumpSkid}
           color={CAD_PALETTE.frameSteel}
-          position={[-(rOut + 0.48) * flowSign, 0.06, 0]}
+          position={[-(rOut + 0.56) * flowSign, 0.06, 0]}
           selected={selectedSpecId === 'feed-manifold'}
           onSelect={selectHandler('feed-manifold')}
         />
         <TechnicalMesh
           geometry={geoms.pumpStator}
           color={CAD_PALETTE.beltFoodBlue}
-          position={[-(rOut + 0.48) * flowSign, 0.34, 0]}
+          position={[-(rOut + 0.54) * flowSign, 0.34, 0]}
           rotation={[0, 0, Math.PI / 2]}
           edgeThreshold={EDGE_THRESHOLD.CURVED}
           selected={selectedSpecId === 'feed-manifold'}
@@ -614,87 +830,96 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
         <TechnicalMesh
           geometry={geoms.feedHopper}
           color={CAD_PALETTE.stainlessPolished}
-          position={[-(rOut + 0.72) * flowSign, 0.66, 0]}
-          edgeThreshold={EDGE_THRESHOLD.CURVED}
-          onSelect={selectHandler('feed-manifold')}
-        />
-        <TechnicalMesh
-          geometry={geoms.feedPipeRise}
-          color={CAD_PALETTE.beltFoodBlue}
-          position={[-(rOut + 0.18) * flowSign, 0.86, 0]}
+          position={[-(rOut + 0.78) * flowSign, 0.66, 0]}
           edgeThreshold={EDGE_THRESHOLD.CURVED}
         />
+        <TechnicalMesh geometry={geoms.feedElbowPipe} color={CAD_PALETTE.beltFoodBlue} edges={false} />
         <TechnicalMesh
-          geometry={geoms.feedPipeHoriz}
-          color={CAD_PALETTE.beltFoodBlue}
-          position={[-(rOut + 0.38) * flowSign, 0.9, 0]}
+          geometry={geoms.nozzleFlange}
+          color={CAD_PALETTE.stainlessPolished}
+          position={[-geoms.wallNozzleX * flowSign, 0.9, geoms.wallNozzleZ]}
           rotation={[0, 0, Math.PI / 2]}
           edgeThreshold={EDGE_THRESHOLD.CURVED}
         />
 
-        <FlowArrow3D
-          position={[-(rOut + 0.55) * flowSign, 1.15, 0]}
-          flowSign={flowSign}
-          color="#2563EB"
-        />
+        <FlowArrow3D position={[-(rOut + 0.58) * flowSign, 1.18, 0]} flowSign={flowSign} color="#2563EB" />
 
         <SpecPin3D
           spec={SPEC_MAP['feed-manifold']}
           lang={lang}
-          position={[-(rOut + 0.5) * flowSign, 1.38, 0.18]}
+          position={[-(rOut + 0.56) * flowSign, 1.42, 0.16]}
           selected={selectedSpecId === 'feed-manifold'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ⑦ Digestate Syphon Overflow Weir & Biogas Conditioning Skid (+flowSign side) */}
+      {/* ⑦ Effluent Syphon Weir & Biogas Condensate Skid (+flowSign) */}
       <group position={getOffset('effluent-gas-skid')}>
         <TechnicalMesh
-          geometry={geoms.syphonPipeVert}
+          geometry={geoms.syphonStandpipe}
           color={CAD_PALETTE.biogasEmerald}
-          position={[(rOut + 0.24) * flowSign, SLAB_HEIGHT_M + liqH * 0.44, 0]}
+          position={[(rOut + 0.44) * flowSign, SLAB_HEIGHT_M + liqH * 0.25, -0.14]}
           edgeThreshold={EDGE_THRESHOLD.CURVED}
           selected={selectedSpecId === 'effluent-gas-skid'}
           onSelect={selectHandler('effluent-gas-skid')}
+        />
+        <TechnicalMesh geometry={geoms.effluentElbowPipe} color={CAD_PALETTE.biogasEmerald} edges={false} />
+        <TechnicalMesh
+          geometry={geoms.nozzleFlange}
+          color={CAD_PALETTE.stainlessPolished}
+          position={[geoms.wallNozzleX * flowSign, 0.9, geoms.wallNozzleZ]}
+          rotation={[0, 0, Math.PI / 2]}
+          edgeThreshold={EDGE_THRESHOLD.CURVED}
         />
         <TechnicalMesh
           geometry={geoms.condensatePot}
           color={CAD_PALETTE.stainlessPolished}
-          position={[(rOut + 0.52) * flowSign, 0.45, -0.32]}
+          position={[(rOut + 0.56) * flowSign, 0.41, geoms.wallNozzleZ]}
           edgeThreshold={EDGE_THRESHOLD.CURVED}
           selected={selectedSpecId === 'effluent-gas-skid'}
           onSelect={selectHandler('effluent-gas-skid')}
         />
         <TechnicalMesh
-          geometry={geoms.gasTakeoffPipe}
+          geometry={geoms.condensateBaseFlange}
+          color={CAD_PALETTE.frameBaseDark}
+          position={[(rOut + 0.56) * flowSign, 0.02, geoms.wallNozzleZ]}
+          edgeThreshold={EDGE_THRESHOLD.CURVED}
+        />
+        <TechnicalMesh
+          geometry={geoms.condensateDropPipe}
           color="#0284C7"
-          position={[(rOut + 0.36) * flowSign, SLAB_HEIGHT_M + effectiveHeightM * 0.86, -0.32]}
+          position={[
+            (rOut + 0.56) * flowSign,
+            (geoms.gasTakeoffY - 0.16 + 0.82) * 0.5,
+            geoms.wallNozzleZ,
+          ]}
+          edges={false}
+        />
+        <TechnicalMesh geometry={geoms.gasElbowPipe} color="#0284C7" edges={false} />
+        <TechnicalMesh
+          geometry={geoms.nozzleFlange}
+          color={CAD_PALETTE.stainlessPolished}
+          position={[geoms.wallNozzleX * flowSign, geoms.gasTakeoffY, geoms.wallNozzleZ]}
           rotation={[0, 0, Math.PI / 2]}
           edgeThreshold={EDGE_THRESHOLD.CURVED}
-          onSelect={selectHandler('effluent-gas-skid')}
         />
 
-        <FlowArrow3D
-          position={[(rOut + 0.55) * flowSign, 1.15, 0]}
-          flowSign={flowSign}
-          color="#059669"
-        />
+        <FlowArrow3D position={[(rOut + 0.58) * flowSign, 1.18, 0]} flowSign={flowSign} color="#059669" />
 
         <SpecPin3D
           spec={SPEC_MAP['effluent-gas-skid']}
           lang={lang}
-          position={[(rOut + 0.52) * flowSign, 1.42, -0.15]}
+          position={[(rOut + 0.56) * flowSign, 1.44, -0.15]}
           selected={selectedSpecId === 'effluent-gas-skid'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ⑧ Double-Membrane Biogas Holder Dome & PRV Safety Relief */}
+      {/* ⑧ Double-Membrane Biogas Dome & Curb-Anchored PRV Relief Valve */}
       <group position={getOffset('membrane-dome')}>
         <group position={[0, SLAB_HEIGHT_M + effectiveHeightM, 0]}>
-          {/* Inner Flexible Gas Storage Membrane */}
           <mesh
             ref={innerGasBagRef}
             geometry={geoms.innerGasCushion}
@@ -708,14 +933,13 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
             <meshStandardMaterial
               color="#38BDF8"
               transparent
-              opacity={Math.max(0.14, domeAlpha * 0.55)}
+              opacity={Math.max(0.14, domeAlpha * 0.52)}
               depthWrite={false}
               roughness={0.35}
               side={THREE.DoubleSide}
             />
           </mesh>
 
-          {/* Outer Pressurized Weather Membrane Dome */}
           <TechnicalMesh
             geometry={geoms.outerDome}
             color={CAD_PALETTE.guardPolycarb}
@@ -728,23 +952,37 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
             onSelect={selectHandler('membrane-dome')}
           />
 
-          {/* ATEX Pressure/Vacuum Safety Relief Valve */}
-          <TechnicalMesh
-            geometry={geoms.prvValve}
-            color={CAD_PALETTE.lugAmber}
-            position={[-rOut * 0.55, rOut * geoms.domeScaleY * 0.72, -rOut * 0.45]}
-            edgeThreshold={EDGE_THRESHOLD.CURVED}
-            onSelect={selectHandler('membrane-dome')}
-          />
+          {/* PRV Relief Valve strictly anchored on intact rear curb ring (ZERO floating!) */}
+          <group
+            position={[
+              geoms.rAnchor * Math.sin(phiPrv),
+              0.04,
+              geoms.rAnchor * Math.cos(phiPrv),
+            ]}
+          >
+            <TechnicalMesh
+              geometry={geoms.prvRiser}
+              color={CAD_PALETTE.stainlessPolished}
+              position={[0, 0.19, 0]}
+              edgeThreshold={EDGE_THRESHOLD.CURVED}
+            />
+            <TechnicalMesh
+              geometry={geoms.prvBody}
+              color={CAD_PALETTE.lugAmber}
+              position={[0, 0.42, 0]}
+              edgeThreshold={EDGE_THRESHOLD.CURVED}
+              onSelect={selectHandler('membrane-dome')}
+            />
+          </group>
         </group>
 
         <SpecPin3D
           spec={SPEC_MAP['membrane-dome']}
           lang={lang}
           position={[
-            rOut * 0.45,
-            SLAB_HEIGHT_M + effectiveHeightM + rOut * geoms.domeScaleY + 0.2,
-            0,
+            rOut * 0.35 * Math.sin(phiMid),
+            SLAB_HEIGHT_M + effectiveHeightM + rOut * geoms.domeScaleY + 0.18,
+            rOut * 0.35 * Math.cos(phiMid),
           ]}
           selected={selectedSpecId === 'membrane-dome'}
           visible={showSpecPins}

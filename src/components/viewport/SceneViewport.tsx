@@ -14,8 +14,8 @@ import { computeCameraPoseForView, computeDynamicClipPlanes } from '../../core/v
 import { advanceSimClock } from '../../core/simClock';
 import { useSimulatorStore } from '../../core/store';
 import { viewportBridge } from '../../core/cameraBus';
-import { CAD_PALETTE } from '../../primitives3d/materials';
 import { exportFourViewEngineeringSheet } from './ExportSheet';
+import { ViewCube3D } from './ViewCube3D';
 import type {
   BoundingEnvelope,
   EquipmentPort,
@@ -41,6 +41,8 @@ interface ViewportControllerProps {
   controlsRef: React.RefObject<OrbitControlsImpl | null>;
 }
 
+const STUDIO_BG = '#F4F7FA';
+
 const ViewportController: React.FC<ViewportControllerProps> = ({ descriptor, controlsRef }) => {
   const { camera, gl, scene, size } = useThree();
   const activeView = useSimulatorStore((s) => s.activeView);
@@ -62,7 +64,7 @@ const ViewportController: React.FC<ViewportControllerProps> = ({ descriptor, con
     camera.updateProjectionMatrix();
   }, [camera, descriptor.envelope.boundingRadiusM, projection]);
 
-  // Smooth GSAP ViewCube camera snap (6 faces + 8 corners) & projection framing
+  // Smooth GSAP ViewCube camera snap (6 faces + 8 spherical corners) & projection framing
   useEffect(() => {
     const controls = controlsRef.current;
     const pose = computeCameraPoseForView(
@@ -87,7 +89,7 @@ const ViewportController: React.FC<ViewportControllerProps> = ({ descriptor, con
 
     if (camera instanceof THREE.OrthographicCamera) {
       const targetZoom =
-        Math.min(size.width, size.height) / (descriptor.envelope.boundingRadiusM * 2.45);
+        Math.min(size.width, size.height) / (descriptor.envelope.boundingRadiusM * 2.3);
       camera.zoom = Math.max(45, targetZoom);
       camera.updateProjectionMatrix();
     }
@@ -102,7 +104,7 @@ const ViewportController: React.FC<ViewportControllerProps> = ({ descriptor, con
       ux: pose.up[0],
       uy: pose.up[1],
       uz: pose.up[2],
-      duration: 0.52,
+      duration: 0.48,
       ease: 'power3.out',
       onUpdate: () => {
         camera.position.set(animState.px, animState.py, animState.pz);
@@ -158,11 +160,11 @@ const ViewportController: React.FC<ViewportControllerProps> = ({ descriptor, con
 };
 
 const CadGroundReference: React.FC<{ radius: number }> = ({ radius }) => {
-  const gridSpan = Math.max(10, Math.ceil(radius * 4) * 2);
+  const gridSpan = Math.max(14, Math.ceil(radius * 4) * 2);
   return (
     <group userData={{ excludeFromExport: true }}>
       <gridHelper
-        args={[gridSpan, gridSpan * 2, '#94A3B8', '#CBD5E1']}
+        args={[gridSpan, gridSpan * 2, '#CBD5E1', '#E2E8F0']}
         position={[0, 0.001, 0]}
       />
     </group>
@@ -199,7 +201,7 @@ export interface SceneViewportProps {
 
 /**
  * Globally SINGLE <Canvas> instance (WebGL 2, 0 external HDR CDN requests).
- * Uses procedural <Lightformer> studio softboxes per Guardrail #10 & #11.
+ * Uses procedural <Lightformer> studio softboxes + <Hud> 3D spherical ViewCube (Guardrail #10 & #11).
  */
 export const SceneViewport: React.FC<SceneViewportProps> = ({ descriptor }) => {
   const projection = useSimulatorStore((s) => s.projection);
@@ -214,7 +216,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = ({ descriptor }) => {
   const clip = computeDynamicClipPlanes(descriptor.envelope.boundingRadiusM);
 
   return (
-    <div className="relative h-full w-full cad-grid-bg">
+    <div className="relative h-full w-full" style={{ backgroundColor: STUDIO_BG }}>
       <Canvas
         dpr={[1, 2]}
         gl={{
@@ -225,12 +227,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = ({ descriptor }) => {
         }}
         onPointerMissed={() => setSelectedSpecId(null)}
       >
-        <color attach="background" args={[CAD_PALETTE.canvasBg]} />
+        <color attach="background" args={[STUDIO_BG]} />
 
         {projection === 'perspective' ? (
           <PerspectiveCamera
             makeDefault
-            fov={38}
+            fov={36}
             near={clip.near}
             far={clip.far}
             position={initialPose.position}
@@ -238,7 +240,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = ({ descriptor }) => {
         ) : (
           <OrthographicCamera
             makeDefault
-            zoom={120}
+            zoom={125}
             near={clip.near}
             far={clip.far}
             position={initialPose.position}
@@ -246,15 +248,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = ({ descriptor }) => {
         )}
 
         {/* Procedural Studio Lighting — 0 external HDR network requests (Guardrail #11) */}
-        <ambientLight intensity={0.78} />
-        <directionalLight position={[6, 10, 7]} intensity={1.15} color="#FFFFFF" />
-        <directionalLight position={[-6, 5, -5]} intensity={0.52} color="#E0F2FE" />
+        <ambientLight intensity={0.72} />
+        <directionalLight position={[7, 11, 8]} intensity={1.25} color="#FFFFFF" />
+        <directionalLight position={[-6, 6, -5]} intensity={0.55} color="#E0F2FE" />
         <directionalLight position={[0, -4, 4]} intensity={0.22} color="#F8FAFC" />
 
         <Environment resolution={128}>
           <Lightformer
             form="rect"
-            intensity={1.6}
+            intensity={1.7}
             color="#FFFFFF"
             scale={[10, 10, 1]}
             position={[0, 8, 0]}
@@ -262,7 +264,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = ({ descriptor }) => {
           />
           <Lightformer
             form="rect"
-            intensity={1.1}
+            intensity={1.15}
             color="#F8FAFC"
             scale={[8, 5, 1]}
             position={[6, 3, 6]}
@@ -270,7 +272,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = ({ descriptor }) => {
           />
           <Lightformer
             form="rect"
-            intensity={0.85}
+            intensity={0.9}
             color="#E0F2FE"
             scale={[8, 5, 1]}
             position={[-6, 3, -5]}
@@ -283,8 +285,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = ({ descriptor }) => {
           makeDefault
           target={[0, descriptor.envelope.centerY, 0]}
           enableDamping
-          dampingFactor={0.09}
-          minDistance={Math.max(1.2, descriptor.envelope.boundingRadiusM * 0.65)}
+          dampingFactor={0.08}
+          minDistance={Math.max(1.1, descriptor.envelope.boundingRadiusM * 0.55)}
           maxDistance={Math.max(18, descriptor.envelope.boundingRadiusM * 6)}
         />
 
@@ -295,6 +297,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = ({ descriptor }) => {
         <SceneChunkErrorBoundary resetKey={descriptor.code}>
           <Suspense fallback={null}>{descriptor.renderScene()}</Suspense>
         </SceneChunkErrorBoundary>
+
+        {/* True 3D Spherical ViewCube inside the same WebGL context (excluded from ExportSheet) */}
+        <ViewCube3D />
       </Canvas>
     </div>
   );

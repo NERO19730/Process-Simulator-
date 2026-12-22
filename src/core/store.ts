@@ -25,6 +25,8 @@ import {
   type CasePackerParams,
 } from '../equipment/case-packer/schema';
 
+export type DrawerTab = 'setup' | 'view' | 'specs';
+
 export interface SimulatorStoreState {
   equipmentId: EquipmentId;
   lang: Language;
@@ -37,6 +39,8 @@ export interface SimulatorStoreState {
   presentationMode: boolean;
   showSpecPins: boolean;
   showPorts: boolean;
+  drawerOpen: boolean;
+  activeDrawerTab: DrawerTab;
   selectedSpecId: string | null;
 
   flowWrapperParams: FlowWrapperParams;
@@ -56,6 +60,9 @@ export interface SimulatorStoreState {
   setPresentationMode: (enabled: boolean) => void;
   setShowSpecPins: (visible: boolean) => void;
   setShowPorts: (visible: boolean) => void;
+  setDrawerOpen: (open: boolean) => void;
+  toggleDrawerOpen: () => void;
+  setActiveDrawerTab: (tab: DrawerTab) => void;
   setSelectedSpecId: (specId: string | null) => void;
 
   updateFlowWrapperParams: (patch: Partial<FlowWrapperParams>) => void;
@@ -63,6 +70,8 @@ export interface SimulatorStoreState {
   updateCasePackerParams: (patch: Partial<CasePackerParams>) => void;
   resetActiveEquipmentParams: () => void;
   setActiveFlowDirection: (dir: FlowDirection) => void;
+  getActiveExplode: () => number;
+  setActiveExplode: (pct: number) => void;
   getShareableUrl: () => string;
 }
 
@@ -79,8 +88,10 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
   isPlaying: true,
   playbackSpeed: initialUrl.playbackSpeed ?? 1,
   presentationMode: false,
-  showSpecPins: true,
-  showPorts: true,
+  showSpecPins: false,
+  showPorts: false,
+  drawerOpen: true,
+  activeDrawerTab: 'setup',
   selectedSpecId: null,
 
   flowWrapperParams: initialUrl.flowWrapperParams ?? DEFAULT_FLOW_WRAPPER_PARAMS,
@@ -118,6 +129,9 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
   setPresentationMode: (presentationMode) => set({ presentationMode }),
   setShowSpecPins: (showSpecPins) => set({ showSpecPins }),
   setShowPorts: (showPorts) => set({ showPorts }),
+  setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
+  toggleDrawerOpen: () => set((s) => ({ drawerOpen: !s.drawerOpen })),
+  setActiveDrawerTab: (activeDrawerTab) => set({ activeDrawerTab }),
   setSelectedSpecId: (selectedSpecId) => set({ selectedSpecId }),
 
   updateFlowWrapperParams: (patch) =>
@@ -177,6 +191,39 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
         casePackerParams: sanitizeCasePackerParams({
           ...s.casePackerParams,
           flowDirection: dir,
+        }),
+      };
+    }),
+
+  getActiveExplode: () => {
+    const s = get();
+    if (s.equipmentId === 'flow-wrapper') return s.flowWrapperParams.explode;
+    if (s.equipmentId === 'biodigester') return s.biodigesterParams.explode;
+    return s.casePackerParams.explode;
+  },
+
+  setActiveExplode: (pct) =>
+    set((s) => {
+      if (s.equipmentId === 'flow-wrapper') {
+        return {
+          flowWrapperParams: sanitizeFlowWrapperParams({
+            ...s.flowWrapperParams,
+            explode: pct,
+          }),
+        };
+      }
+      if (s.equipmentId === 'biodigester') {
+        return {
+          biodigesterParams: sanitizeBiodigesterParams({
+            ...s.biodigesterParams,
+            explode: pct,
+          }),
+        };
+      }
+      return {
+        casePackerParams: sanitizeCasePackerParams({
+          ...s.casePackerParams,
+          explode: pct,
         }),
       };
     }),

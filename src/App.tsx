@@ -14,38 +14,43 @@ export const App: React.FC = () => {
   const { descriptor, warnings } = useActiveEquipmentBundle();
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-100 text-slate-900">
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#F4F7FA] text-slate-900">
       <Header />
 
-      {/* Full-width Engineering KPI & Soft Advisory Strip (zero overlap with 3D ViewCube) */}
-      <MetricsBar metrics={descriptor.metrics} warnings={warnings} />
+      {/* Full-bleed 3D CAD Stage with floating focus-first HUD overlays */}
+      <main className="relative flex-1 overflow-hidden">
+        <SceneViewport descriptor={descriptor} />
 
-      <div className="relative flex flex-1 overflow-hidden">
-        {!presentationMode && <ControlPanel />}
-
-        {/* Central 3D CAD Stage (Single WebGL <Canvas> + HUD Overlays) */}
-        <main className="relative flex-1 overflow-hidden">
-          <SceneViewport descriptor={descriptor} />
-
-          {/* Top-Right Interactive 14-View CAD ViewCube (z-40 above 3D Html Pins) */}
-          <div className="pointer-events-none absolute top-3 right-3 z-40">
-            <ViewCube />
+        {/* Top-Left Compact 3-KPI Glass Pill */}
+        {!presentationMode && (
+          <div className="pointer-events-none absolute top-3 left-3 right-36 z-30">
+            <MetricsBar metrics={descriptor.metrics} warnings={warnings} />
           </div>
+        )}
 
-          {/* Bottom-Center Transport & Flow Direction Bar */}
-          <div className="pointer-events-none absolute right-0 bottom-3.5 left-0 z-30 flex justify-center px-3">
-            <PlaybackBar flowDirection={descriptor.flowDirection} />
-          </div>
-        </main>
+        {/* Top-Right Compact ViewCube Companion Pill (directly below WebGL 3D ViewCube3D) */}
+        <div className="pointer-events-none absolute top-[132px] right-3 z-30">
+          <ViewCube />
+        </div>
 
+        {/* Left Collapsible Tabbed Control Drawer (Setup / View / Specs) */}
+        {!presentationMode && (
+          <ControlPanel specs={descriptor.specs} ports={descriptor.ports} />
+        )}
+
+        {/* Right Contextual Floating Spec Card (visible ONLY when a subassembly is selected) */}
         {!presentationMode && (
           <SpecInspector
             specs={descriptor.specs}
-            ports={descriptor.ports}
             flowDirection={descriptor.flowDirection}
           />
         )}
-      </div>
+
+        {/* Bottom-Center Minimal Transport & Quick-Annotation Dock */}
+        <div className="pointer-events-none absolute right-0 bottom-3.5 left-0 z-30 flex justify-center px-3">
+          <PlaybackBar flowDirection={descriptor.flowDirection} />
+        </div>
+      </main>
     </div>
   );
 };

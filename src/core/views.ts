@@ -152,7 +152,7 @@ export function computeCameraPoseForView(
   boundingRadiusM: number,
 ): CameraPose {
   const preset = VIEW_PRESET_MAP[viewId];
-  const distance = Math.max(3.0, boundingRadiusM * 2.75);
+  const distance = Math.max(2.6, boundingRadiusM * 2.65);
   return {
     position: [
       target[0] + preset.direction[0] * distance,

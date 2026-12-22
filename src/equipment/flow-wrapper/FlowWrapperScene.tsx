@@ -14,6 +14,11 @@ import { TechnicalMesh } from '../../primitives3d/TechnicalMesh';
 import { SpecPin3D } from '../../primitives3d/SpecPin3D';
 import { FlowArrow3D } from '../../primitives3d/FlowArrow3D';
 import { PortMarker3D } from '../../primitives3d/PortMarker3D';
+import {
+  createFilmRibbonGeometry,
+  createHmiFaceplateTexture,
+  sampleArcPoints,
+} from '../../primitives3d/cadGeometry';
 import { DECK_HEIGHT_M, getFlowWrapperPorts, type FlowWrapperParams } from './schema';
 import { calculateFlowWrapperMetrics } from './formulas';
 import { FLOW_WRAPPER_SPECS } from './specs';
@@ -24,10 +29,16 @@ export interface FlowWrapperSceneProps {
 
 const SPEC_MAP = Object.fromEntries(FLOW_WRAPPER_SPECS.map((s) => [s.id, s]));
 
-const U_INFEED_START = -2.02;
-const U_FORMER_ENTRY = -0.44;
+const U_INFEED_TAIL = -2.0;
+const U_INFEED_DRIVE = -0.6;
+const U_FORMER_START = -0.46;
+const U_FORMER_END = -0.18;
 const U_CRIMPER = 0.72;
+const U_DISCHARGE_START = 0.84;
 const U_DISCHARGE_END = 2.04;
+const SPROCKET_R = 0.046;
+const SPROCKET_Y = DECK_HEIGHT_M - SPROCKET_R - 0.002;
+const FIN_WHEEL_R = 0.036;
 const MAX_VISIBLE_SLOTS = 18;
 
 export const FlowWrapperScene: React.FC<FlowWrapperSceneProps> = ({ params }) => {
@@ -49,199 +60,293 @@ export const FlowWrapperScene: React.FC<FlowWrapperSceneProps> = ({ params }) =>
   const prodL = Math.max(0.06, params.productLength / 1000);
   const prodW = Math.max(0.035, params.productWidth / 1000);
   const prodH = Math.max(0.014, params.productHeight / 1000);
-  const pitchM = Math.max(prodL + 0.065, derived.bagPitchMm / 1000);
-  const filmRollW = Math.min(0.52, Math.max(0.22, derived.filmWidthMm / 1000));
+  const pitchM = Math.max(prodL + 0.07, derived.bagPitchMm / 1000);
+  const filmRollW = Math.min(0.46, Math.max(0.24, derived.filmWidthMm / 1000));
 
-  // Animation refs (mutated directly in useFrame per Guardrail #8 — zero React state per frame)
+  const packCenterY = DECK_HEIGHT_M + prodH * 0.5 + 0.004;
+  const packTopY = DECK_HEIGHT_M + prodH + 0.004;
+  const jawRadius = Math.max(0.068, prodH * 0.5 + 0.044);
+  const lugH = prodH + 0.02;
+
+  // Animation refs (mutated directly in useFrame per Guardrail #8)
   const filmRollRef = useRef<THREE.Group | null>(null);
-  const dancerRollRefs = useRef<Array<THREE.Mesh | null>>([]);
-  const finWheelLeftRefs = useRef<Array<THREE.Group | null>>([]);
-  const finWheelRightRefs = useRef<Array<THREE.Group | null>>([]);
+  const roller1Ref = useRef<THREE.Mesh | null>(null);
+  const roller2Ref = useRef<THREE.Mesh | null>(null);
+  const roller3Ref = useRef<THREE.Mesh | null>(null);
+  const finWheelBackRefs = useRef<Array<THREE.Group | null>>([]);
+  const finWheelFrontRefs = useRef<Array<THREE.Group | null>>([]);
   const upperCrimperRef = useRef<THREE.Group | null>(null);
   const lowerCrimperRef = useRef<THREE.Group | null>(null);
   const infeedSprocketRefs = useRef<Array<THREE.Group | null>>([]);
+  const dischargeRollerRefs = useRef<Array<THREE.Group | null>>([]);
   const lugRefs = useRef<Array<THREE.Group | null>>([]);
   const rawProdRefs = useRef<Array<THREE.Group | null>>([]);
   const wrappedPackRefs = useRef<Array<THREE.Group | null>>([]);
 
-  // Reusable memoized geometries with clean disposal
+  // Live procedural HMI screen texture
+  const hmiTexture = useMemo(() => {
+    const title = lang === 'zh' ? 'HFFS-4200 运行中' : 'HFFS-4200 ONLINE';
+    const readout = `${derived.effectiveSpeedPpm.toFixed(0)} PPM`;
+    return createHmiFaceplateTexture(title, readout, '#38BDF8');
+  }, [lang, derived.effectiveSpeedPpm]);
+
+  useEffect(() => {
+    return () => {
+      hmiTexture.dispose();
+    };
+  }, [hmiTexture]);
+
+  // Exact geometry set built with strict zero-interference clearances
   const geoms = useMemo(() => {
-    const g = {
+    // 1. Sloped-roof rear sanitary cabinet extruded along X (length 1.92m)
+    const cabProfile = new THREE.Shape();
+    cabProfile.moveTo(-0.62, 0.16);
+    cabProfile.lineTo(-0.22, 0.16);
+    cabProfile.lineTo(-0.22, 1.36);
+    cabProfile.lineTo(-0.62, 1.44); // 10 deg hygienic sloped roof draining rearward
+    cabProfile.closePath();
+    const cabinetBody = new THREE.ExtrudeGeometry(cabProfile, {
+      depth: 1.92,
+      bevelEnabled: false,
+    });
+    cabinetBody.center();
+    cabinetBody.rotateY(Math.PI / 2);
+
+    // 2. Continuous tangent film web ribbon from Unwind Roll -> Roller1 -> Dancer2 -> Spreader3 -> Former
+    const webPathPoints: Array<[number, number]> = [
+      // Unwind from TOP of roll (0.06, 1.60, r=0.155) moving upstream (-u)
+      [0.06, 1.755],
+      // Over Roller 1 (-0.24, 1.72, r=0.020)
+      ...sampleArcPoints(-0.24, 1.72, 0.021, Math.PI * 0.5, Math.PI, 6),
+      // Down to Dancer Roller 2 (-0.44, 1.42, r=0.020)
+      ...sampleArcPoints(-0.44, 1.42, 0.021, Math.PI * 0.9, Math.PI * 1.45, 7),
+      // Down to Spreader Roller 3 (-0.46, 1.18, r=0.020)
+      ...sampleArcPoints(-0.46, 1.18, 0.021, Math.PI * 1.05, Math.PI * 1.48, 6),
+      // Smoothly downstream onto forming shoulder roof
+      [-0.36, packTopY + 0.024],
+      [-0.22, packTopY + 0.02],
+    ];
+    const filmWebRibbon = createFilmRibbonGeometry(webPathPoints, filmRollW, flowSign);
+
+    const railHalfZ = Math.max(0.065, prodW * 0.5 + 0.045);
+    const deckStripW = Math.max(0.036, prodW * 0.5 + 0.02 - 0.018);
+
+    const disLen = U_DISCHARGE_END - U_DISCHARGE_START;
+    const tubeLen = U_CRIMPER - (U_FORMER_START + 0.16);
+    const jawBarThick = 0.022;
+    const jawArmLen = Math.max(0.03, jawRadius - 0.012);
+
+    return {
       // 1. Frame & Cabinet
-      rearCabinet: new THREE.BoxGeometry(1.86, 1.24, 0.36),
-      cabinetRoof: new THREE.BoxGeometry(1.9, 0.06, 0.4),
-      cabinetDoor: new THREE.BoxGeometry(0.54, 0.94, 0.02),
-      mainSpine: new THREE.BoxGeometry(3.86, 0.14, 0.28),
-      legColumn: new THREE.CylinderGeometry(0.032, 0.032, 0.72, 16),
-      footPad: new THREE.CylinderGeometry(0.065, 0.072, 0.025, 18),
+      cabinetBody,
+      cabinetDoor: new THREE.BoxGeometry(0.54, 0.92, 0.018),
+      doorHandle: new THREE.BoxGeometry(0.018, 0.11, 0.024),
+      cantileverStrut: new THREE.BoxGeometry(0.075, 0.075, railHalfZ + 0.28),
+      legTubeCab: new THREE.CylinderGeometry(0.029, 0.029, 0.136, 16),
+      legTubeConv: new THREE.CylinderGeometry(0.026, 0.026, 0.77, 16),
+      legSpindle: new THREE.CylinderGeometry(0.014, 0.014, 0.04, 12),
+      footPad: new THREE.CylinderGeometry(0.056, 0.064, 0.022, 18),
+      crossTieInfeed: new THREE.BoxGeometry(0.048, 0.048, railHalfZ * 2),
 
-      // 2. Infeed Lug Conveyor
-      infeedBed: new THREE.BoxGeometry(1.56, 0.07, Math.max(0.26, prodW + 0.16)),
-      infeedGuide: new THREE.BoxGeometry(1.52, 0.036, 0.014),
-      chainSlot: new THREE.BoxGeometry(1.54, 0.012, 0.026),
-      sprocket: new THREE.CylinderGeometry(0.048, 0.048, 0.16, 18),
-      lugTooth: new THREE.BoxGeometry(0.016, prodH + 0.022, Math.max(0.05, prodW * 0.7)),
+      // 2. Infeed Lug Conveyor (split deck with true central chain slot!)
+      infeedRail: new THREE.BoxGeometry(1.48, 0.082, 0.024),
+      infeedDeckStrip: new THREE.BoxGeometry(1.46, 0.012, deckStripW),
+      infeedGuideRail: new THREE.BoxGeometry(1.44, 0.028, 0.01),
+      sprocketDisc: new THREE.CylinderGeometry(SPROCKET_R, SPROCKET_R, 0.022, 20),
+      sprocketShaft: new THREE.CylinderGeometry(0.014, 0.014, railHalfZ * 2 + 0.04, 12),
+      lugTooth: new THREE.BoxGeometry(0.014, lugH, Math.max(0.04, prodW * 0.65)),
+      lugBase: new THREE.BoxGeometry(0.032, 0.01, 0.024),
 
-      // 3. Film Unwind & Dancer Rollers
-      unwindMandrel: new THREE.CylinderGeometry(0.042, 0.042, filmRollW + 0.12, 20),
-      filmRoll: new THREE.CylinderGeometry(0.165, 0.165, filmRollW, 32),
-      unwindSupport: new THREE.BoxGeometry(0.07, 0.62, 0.07),
-      dancerRoller: new THREE.CylinderGeometry(0.022, 0.022, filmRollW + 0.05, 16),
+      // 3. Film Unwind & Rollers
+      unwindMast: new THREE.BoxGeometry(0.08, 0.42, 0.07),
+      unwindCantilever: new THREE.BoxGeometry(0.07, 0.07, 0.28),
+      unwindCore: new THREE.CylinderGeometry(0.042, 0.042, filmRollW + 0.14, 20),
+      unwindFlange: new THREE.CylinderGeometry(0.11, 0.11, 0.01, 24),
+      filmRoll: new THREE.CylinderGeometry(0.155, 0.155, filmRollW, 36),
+      guideRoller: new THREE.CylinderGeometry(0.02, 0.02, filmRollW + 0.06, 16),
+      rollerBracketPlate: new THREE.BoxGeometry(0.56, 0.66, 0.018),
+      rollerStandoff: new THREE.CylinderGeometry(0.014, 0.014, 0.22, 12),
+      dancerArm: new THREE.BoxGeometry(0.24, 0.022, 0.022),
+      filmWebRibbon,
 
-      // 4. Forming Box & Film Tube
-      formerCollar: new THREE.BoxGeometry(0.28, prodH + 0.065, prodW + 0.085),
-      formerWing: new THREE.BoxGeometry(0.24, 0.014, prodW + 0.16),
-      handwheelPost: new THREE.CylinderGeometry(0.012, 0.012, 0.14, 12),
-      handwheelRim: new THREE.TorusGeometry(0.042, 0.008, 10, 20),
-      filmSheetSlant: new THREE.PlaneGeometry(0.46, filmRollW),
-      filmTubeBody: new THREE.BoxGeometry(
-        U_CRIMPER - U_FORMER_ENTRY,
-        prodH + 0.016,
-        prodW + 0.018,
-      ),
+      // 4. HOLLOW Forming Box & 4-Wall Hollow Film Tube
+      formerTop: new THREE.BoxGeometry(0.28, 0.005, prodW + 0.038),
+      formerSide: new THREE.BoxGeometry(0.28, prodH + 0.026, 0.005),
+      formerWing: new THREE.BoxGeometry(0.22, 0.005, 0.065),
+      formerYoke: new THREE.BoxGeometry(0.04, 0.024, prodW + 0.09),
+      handwheelScrew: new THREE.CylinderGeometry(0.009, 0.009, 0.12, 12),
+      handwheelRim: new THREE.TorusGeometry(0.036, 0.007, 10, 20),
 
-      // 5. Fin-Seal Wheels
-      finDeckBox: new THREE.BoxGeometry(0.54, 0.08, 0.28),
-      finWheel: new THREE.CylinderGeometry(0.052, 0.052, 0.022, 24),
-      finHub: new THREE.CylinderGeometry(0.02, 0.02, 0.03, 14),
+      tubeTopBottom: new THREE.BoxGeometry(tubeLen, 0.003, prodW + 0.016),
+      tubeSide: new THREE.BoxGeometry(tubeLen, prodH + 0.012, 0.003),
+      tubeFinStrip: new THREE.BoxGeometry(0.68, 0.038, 0.003),
 
-      // 6. Rotary End-Seal Crimpers
-      crimperTower: new THREE.BoxGeometry(0.22, 0.44, 0.07),
-      crimperShaft: new THREE.CylinderGeometry(0.026, 0.026, Math.max(0.32, prodW + 0.2), 18),
-      crimperJawBar: new THREE.BoxGeometry(0.034, 0.135, Math.max(0.24, prodW + 0.1)),
-      knifeInsert: new THREE.BoxGeometry(0.008, 0.15, Math.max(0.24, prodW + 0.1)),
+      // 5. Under-Deck Fin-Seal Wheels
+      finGearbox: new THREE.BoxGeometry(0.42, 0.09, 0.22),
+      finBracketBack: new THREE.BoxGeometry(0.32, 0.06, 0.24),
+      finDeckSide: new THREE.BoxGeometry(0.44, 0.012, Math.max(0.036, prodW * 0.5 + 0.02)),
+      finDisc: new THREE.CylinderGeometry(FIN_WHEEL_R, FIN_WHEEL_R, 0.014, 24),
+      finShaft: new THREE.CylinderGeometry(0.011, 0.011, 0.08, 12),
+      finHeaterBlock: new THREE.BoxGeometry(0.058, 0.024, 0.034),
+
+      // 6. Kissing Dual-Jaw Rotary End-Seal Crimpers
+      crimperTower: new THREE.BoxGeometry(0.16, jawRadius * 2 + 0.12, 0.042),
+      crimperBridge: new THREE.BoxGeometry(0.22, 0.065, Math.max(0.28, prodW + 0.26)),
+      crimperShaft: new THREE.CylinderGeometry(0.02, 0.02, Math.max(0.28, prodW + 0.22), 18),
+      crimperHub: new THREE.CylinderGeometry(0.028, 0.028, Math.max(0.16, prodW + 0.08), 18),
+      crimperArm: new THREE.BoxGeometry(0.02, jawArmLen, Math.max(0.16, prodW + 0.06)),
+      crimperHeaterTip: new THREE.BoxGeometry(jawBarThick, 0.018, Math.max(0.18, prodW + 0.08)),
+      crimperKnife: new THREE.BoxGeometry(0.005, 0.008, Math.max(0.18, prodW + 0.08)),
 
       // 7. Discharge Conveyor
-      dischargeBed: new THREE.BoxGeometry(1.26, 0.075, Math.max(0.3, prodW + 0.18)),
-      dischargeBelt: new THREE.BoxGeometry(1.28, 0.082, Math.max(0.26, prodW + 0.14)),
-      dischargeRoller: new THREE.CylinderGeometry(0.042, 0.042, Math.max(0.28, prodW + 0.16), 18),
+      dischargeRail: new THREE.BoxGeometry(disLen, 0.072, 0.024),
+      dischargeBelt: new THREE.BoxGeometry(disLen - 0.01, 0.056, Math.max(0.18, prodW + 0.06)),
+      dischargeRoller: new THREE.CylinderGeometry(0.034, 0.034, Math.max(0.2, prodW + 0.08), 18),
 
-      // 8. Safety Guarding
-      guardHood: new THREE.BoxGeometry(1.48, 0.46, Math.max(0.54, prodW + 0.4)),
-      guardPillar: new THREE.BoxGeometry(0.032, 0.46, 0.032),
+      // 8. Framed Gull-Wing Safety Enclosure (strictly guarding fin-seal & crimpers: -0.13..+0.85, clears dischargeBelt!)
+      guardTopGlass: new THREE.BoxGeometry(0.98, 0.008, railHalfZ + 0.34),
+      guardFrontGlass: new THREE.BoxGeometry(0.98, 0.48, 0.008),
+      guardEndGlass: new THREE.BoxGeometry(0.008, 0.48, railHalfZ + 0.34),
+      guardFrameLong: new THREE.BoxGeometry(1.0, 0.022, 0.022),
+      guardFramePost: new THREE.BoxGeometry(0.022, 0.5, 0.022),
+      guardHandle: new THREE.CylinderGeometry(0.008, 0.008, 0.22, 12),
 
-      // 9. HMI Swing Arm
-      hmiBoomHoriz: new THREE.CylinderGeometry(0.022, 0.022, 0.56, 14),
-      hmiBoomVert: new THREE.CylinderGeometry(0.022, 0.022, 0.24, 14),
-      hmiPanel: new THREE.BoxGeometry(0.34, 0.25, 0.045),
-      hmiScreen: new THREE.BoxGeometry(0.28, 0.18, 0.008),
-      stackPole: new THREE.CylinderGeometry(0.012, 0.012, 0.22, 12),
-      stackLamp: new THREE.CylinderGeometry(0.026, 0.026, 0.055, 16),
+      // 9. Articulated HMI Swing Arm & Andon Stack Light
+      hmiPost: new THREE.CylinderGeometry(0.02, 0.02, 0.26, 14),
+      hmiBoom: new THREE.CylinderGeometry(0.02, 0.02, 0.62, 14),
+      hmiDrop: new THREE.CylinderGeometry(0.018, 0.018, 0.14, 14),
+      hmiHousing: new THREE.BoxGeometry(0.32, 0.22, 0.038),
+      hmiScreenPlane: new THREE.PlaneGeometry(0.28, 0.18),
+      stackPole: new THREE.CylinderGeometry(0.01, 0.01, 0.24, 12),
+      stackSegment: new THREE.CylinderGeometry(0.024, 0.024, 0.042, 16),
 
-      // Dynamic Product & Wrapped Pillow/Gusseted Pack
+      // Dynamic Product & Finished Pillow/Gusseted Pack
       rawProduct: new THREE.BoxGeometry(prodL, prodH, prodW),
       wrappedBody: new THREE.BoxGeometry(
-        prodL + 0.014,
+        prodL + 0.012,
         prodH + 0.008,
         params.sealStyle === 'gusseted' ? prodW * 0.94 : prodW + 0.01,
       ),
       endSealFin: new THREE.BoxGeometry(
-        0.018,
-        0.005, // Guardrail #6 visual minimum thickness for seal fin
-        params.sealStyle === 'gusseted' ? prodW * 0.88 : prodW + 0.024,
+        0.02,
+        0.005,
+        params.sealStyle === 'gusseted' ? prodW * 0.86 : prodW + 0.024,
       ),
+
+      railHalfZ,
+      deckStripW,
+      jawArmLen,
     };
-    return g;
-  }, [prodL, prodW, prodH, filmRollW, params.sealStyle]);
+  }, [prodL, prodW, prodH, filmRollW, flowSign, packTopY, jawRadius, lugH, params.sealStyle]);
 
   useEffect(() => {
     return () => {
-      Object.values(geoms).forEach((g) => g.dispose());
+      Object.values(geoms).forEach((v) => {
+        if (v instanceof THREE.BufferGeometry) {
+          v.dispose();
+        }
+      });
     };
   }, [geoms]);
 
-  // Deterministic pure-simTime animation loop (Guardrail #8)
+  // Deterministic, physically accurate kinematics loop (Guardrail #8)
   useFrame(() => {
     const tSec = simClock.time;
     const packsPerSec = derived.effectiveSpeedPpm / 60;
     const cycles = tSec * packsPerSec;
     const frac = ((cycles % 1) + 1) % 1;
+    const webMeters = (derived.filmWebSpeedMpm / 60) * tSec;
 
-    // 1:1 Phase-locked dual-jaw rotary crimpers (2 opposing jaws => pi radians per pack)
-    // At frac = 0, vertical jaw bar aligns at +/-Y meeting right in the gap between products!
+    // ⑥ Dual-jaw rotary crimpers: upper +theta, lower -theta so both tips sweep in +flowSign!
     const jawAngle = cycles * Math.PI * flowSign;
-    if (upperCrimperRef.current) {
-      upperCrimperRef.current.rotation.z = jawAngle;
-    }
-    if (lowerCrimperRef.current) {
-      lowerCrimperRef.current.rotation.z = -jawAngle;
-    }
+    if (upperCrimperRef.current) upperCrimperRef.current.rotation.z = jawAngle;
+    if (lowerCrimperRef.current) lowerCrimperRef.current.rotation.z = -jawAngle;
 
-    // Film unwind roll & dancer rollers angular velocity proportional to v_web
-    const webMetersTravelled = (derived.filmWebSpeedMpm / 60) * tSec;
+    // ③ Film unwind leaves TOP moving upstream (-u) => POSITIVE rotation.z * flowSign
     if (filmRollRef.current) {
-      filmRollRef.current.rotation.z = -(webMetersTravelled / 0.165) * flowSign;
+      filmRollRef.current.rotation.z = (webMeters / 0.155) * flowSign;
     }
-    for (const r of dancerRollRefs.current) {
-      if (r) {
-        r.rotation.z = -(webMetersTravelled / 0.022) * flowSign;
-      }
+    if (roller1Ref.current) {
+      roller1Ref.current.rotation.z = (webMeters / 0.02) * flowSign;
+    }
+    if (roller2Ref.current) {
+      roller2Ref.current.rotation.z = -(webMeters / 0.02) * flowSign;
+    }
+    if (roller3Ref.current) {
+      roller3Ref.current.rotation.z = -(webMeters / 0.02) * flowSign;
     }
 
-    // Fin-seal counter-rotating wheel pairs
-    const finAngle = (webMetersTravelled / 0.052) * flowSign;
-    for (const w of finWheelLeftRefs.current) {
+    // ⑤ Counter-rotating under-deck fin-seal wheel pairs (grip center fin forward in +flowSign)
+    const finAngle = (webMeters / FIN_WHEEL_R) * flowSign;
+    for (const w of finWheelBackRefs.current) {
       if (w) w.rotation.y = finAngle;
     }
-    for (const w of finWheelRightRefs.current) {
+    for (const w of finWheelFrontRefs.current) {
       if (w) w.rotation.y = -finAngle;
     }
 
-    // Infeed sprockets
+    // ② Infeed sprockets & ⑦ Discharge rollers (top edge moves forward in +flowSign => negative rotation.z)
     for (const sp of infeedSprocketRefs.current) {
-      if (sp) sp.rotation.z = -(webMetersTravelled / 0.048) * flowSign;
+      if (sp) sp.rotation.z = -(webMeters / SPROCKET_R) * flowSign;
+    }
+    for (const dr of dischargeRollerRefs.current) {
+      if (dr) dr.rotation.z = -(webMeters / 0.034) * flowSign;
     }
 
-    // Position discrete packs & lugs deterministically along flow coordinate u
-    // Pack k center: u = U_CRIMPER - (k - 5 + 0.5 - frac) * pitchM
-    // Notice at frac = 0: k=5 is at U_CRIMPER - 0.5*pitchM, k=4 is at U_CRIMPER + 0.5*pitchM
-    // -> Knife at U_CRIMPER cuts cleanly at midpoint!
+    // Synchronized products & diving pusher lugs
     for (let i = 0; i < MAX_VISIBLE_SLOTS; i++) {
       const k = i - 6;
       const uCenter = U_CRIMPER - (k + 0.5 - frac) * pitchM;
 
-      // Raw product visible from infeed start up to rotary crimper cut line
+      // Raw product travels continuously from infeed tail through hollow former to rotary knife
       const rawGroup = rawProdRefs.current[i];
       if (rawGroup) {
-        const inRawRange = uCenter >= U_INFEED_START && uCenter < U_CRIMPER;
+        const inRawRange = uCenter >= U_INFEED_TAIL - 0.02 && uCenter < U_CRIMPER;
         rawGroup.visible = inRawRange;
         if (inRawRange) {
-          rawGroup.position.set(
-            uCenter * flowSign,
-            DECK_HEIGHT_M + prodH * 0.5 + 0.004,
-            0,
-          );
+          rawGroup.position.set(uCenter * flowSign, packCenterY, 0);
         }
       }
 
-      // Pusher lug trails directly behind unwrapped product on the infeed conveyor
+      // Diving pusher lug trails product on top run, pivots & dives downward around U_INFEED_DRIVE!
       const lugGroup = lugRefs.current[i];
       if (lugGroup) {
-        const uLug = uCenter - prodL * 0.5 - 0.012;
-        const inLugRange = uLug >= U_INFEED_START && uLug <= U_FORMER_ENTRY + 0.02;
-        lugGroup.visible = inLugRange;
-        if (inLugRange) {
-          lugGroup.position.set(
-            uLug * flowSign,
-            DECK_HEIGHT_M + (prodH + 0.022) * 0.5,
-            0,
-          );
+        const uLug = uCenter - prodL * 0.5 - 0.011;
+        const arcSpan = 0.095;
+        const visibleLug =
+          uLug >= U_INFEED_TAIL - arcSpan && uLug <= U_INFEED_DRIVE + arcSpan;
+        lugGroup.visible = visibleLug;
+        if (visibleLug) {
+          if (uLug < U_INFEED_TAIL) {
+            // Rising up around tail sprocket
+            const alpha = ((U_INFEED_TAIL - uLug) / arcSpan) * (Math.PI * 0.72);
+            const pu = U_INFEED_TAIL - Math.sin(alpha) * SPROCKET_R;
+            const py = SPROCKET_Y + Math.cos(alpha) * SPROCKET_R;
+            lugGroup.position.set(pu * flowSign, py, 0);
+            lugGroup.rotation.z = alpha * flowSign;
+          } else if (uLug > U_INFEED_DRIVE) {
+            // Diving down beneath deck BEFORE the forming box!
+            const alpha = ((uLug - U_INFEED_DRIVE) / arcSpan) * (Math.PI * 0.72);
+            const pu = U_INFEED_DRIVE + Math.sin(alpha) * SPROCKET_R;
+            const py = SPROCKET_Y + Math.cos(alpha) * SPROCKET_R;
+            lugGroup.position.set(pu * flowSign, py, 0);
+            lugGroup.rotation.z = -alpha * flowSign;
+          } else {
+            // Straight top pushing stroke
+            lugGroup.position.set(uLug * flowSign, DECK_HEIGHT_M - 0.002, 0);
+            lugGroup.rotation.z = 0;
+          }
         }
       }
 
-      // Cut & sealed pillow/gusseted pack visible from crimper exit to discharge port
+      // Finished pillow/gusseted pack exits crimper with +4% lead separation
       const packGroup = wrappedPackRefs.current[i];
       if (packGroup) {
-        const inDischargeRange = uCenter >= U_CRIMPER && uCenter <= U_DISCHARGE_END;
-        packGroup.visible = inDischargeRange;
-        if (inDischargeRange) {
-          // Slight +4% separation lead downstream of crimper
+        const inDischarge = uCenter >= U_CRIMPER && uCenter <= U_DISCHARGE_END;
+        packGroup.visible = inDischarge;
+        if (inDischarge) {
           const leadOffset = (uCenter - U_CRIMPER) * 0.04;
-          packGroup.position.set(
-            (uCenter + leadOffset) * flowSign,
-            DECK_HEIGHT_M + (prodH + 0.01) * 0.5 + 0.004,
-            0,
-          );
+          packGroup.position.set((uCenter + leadOffset) * flowSign, packCenterY, 0);
         }
       }
     }
@@ -251,7 +356,6 @@ export const FlowWrapperScene: React.FC<FlowWrapperSceneProps> = ({ params }) =>
     const spec = SPEC_MAP[specId];
     if (!spec) return [0, 0, 0];
     const [ox, oy, oz] = spec.getExplodeOffset(flowSign);
-    // Guardrail #7: Strictly enforce y >= 0
     return [ox * explodeT, Math.max(0, oy * explodeT), oz * explodeT];
   };
 
@@ -259,127 +363,166 @@ export const FlowWrapperScene: React.FC<FlowWrapperSceneProps> = ({ params }) =>
     setSelectedSpecId(selectedSpecId === id ? null : id);
   };
 
-  const jawCenterOffsetY = Math.max(0.082, prodH * 0.5 + 0.068);
-  const packCenterY = DECK_HEIGHT_M + prodH * 0.5 + 0.005;
+  const railZ = geoms.railHalfZ;
+  const stripCenterZ = 0.018 + geoms.deckStripW * 0.5;
+  const tubeCenterU = (U_FORMER_START + 0.16 + U_CRIMPER) / 2;
 
   return (
     <group name="FlowWrapperAssembly">
-      {/* ① Sanitary Cantilever Frame & Servo Cabinet */}
+      {/* ① Sanitary Cantilever Frame & Sloped-Roof Cabinet */}
       <group position={getOffset('frame-cabinet')}>
-        {/* Rear Bulkhead Cabinet */}
         <TechnicalMesh
-          geometry={geoms.rearCabinet}
+          geometry={geoms.cabinetBody}
           color={CAD_PALETTE.frameSteel}
-          position={[0.16 * flowSign, 0.78, -0.3]}
+          position={[0.08 * flowSign, 0.8, -0.42]}
           selected={selectedSpecId === 'frame-cabinet'}
           onSelect={selectHandler('frame-cabinet')}
         />
-        <TechnicalMesh
-          geometry={geoms.cabinetRoof}
-          color={CAD_PALETTE.stainlessPolished}
-          position={[0.16 * flowSign, 1.43, -0.3]}
-          selected={selectedSpecId === 'frame-cabinet'}
-          onSelect={selectHandler('frame-cabinet')}
-        />
-        {[-0.56, 0, 0.56].map((du, idx) => (
+        {[-0.58, 0, 0.58].map((du, idx) => (
+          <group key={idx} position={[(0.08 + du) * flowSign, 0.74, -0.21]}>
+            <TechnicalMesh
+              geometry={geoms.cabinetDoor}
+              color="#E2E8F0"
+              selected={selectedSpecId === 'frame-cabinet'}
+              onSelect={selectHandler('frame-cabinet')}
+            />
+            <TechnicalMesh
+              geometry={geoms.doorHandle}
+              color={CAD_PALETTE.hmiSlate}
+              position={[0.2 * flowSign, 0.04, 0.016]}
+              edges={false}
+            />
+          </group>
+        ))}
+
+        {/* Cantilever Mounting Struts (strictly clear of fin-seal gearbox) */}
+        {[-0.86, 0.94].map((u, idx) => (
           <TechnicalMesh
             key={idx}
-            geometry={geoms.cabinetDoor}
-            color="#E2E8F0"
-            position={[(0.16 + du) * flowSign, 0.78, -0.11]}
-            selected={selectedSpecId === 'frame-cabinet'}
-            onSelect={selectHandler('frame-cabinet')}
+            geometry={geoms.cantileverStrut}
+            color={CAD_PALETTE.stainlessPolished}
+            position={[u * flowSign, 0.78, -0.14]}
           />
         ))}
 
-        {/* Under-deck Longitudinal Cantilever Spine */}
-        <TechnicalMesh
-          geometry={geoms.mainSpine}
-          color={CAD_PALETTE.frameSteel}
-          position={[0, 0.76, -0.04]}
-          selected={selectedSpecId === 'frame-cabinet'}
-          onSelect={selectHandler('frame-cabinet')}
-        />
-
-        {/* 6 Sanitary Leveling Legs sitting flush on y = 0.00m */}
-        {[-1.72, -0.45, 0.95, 1.78].map((u, i) =>
-          [-0.36, 0.24].map((z, j) => (
-            <group key={`${i}-${j}`} position={[u * flowSign, 0, z]}>
+        {/* 4 Rear Cabinet Leveling Legs */}
+        {[-0.76, 0.92].map((u, i) =>
+          [-0.54, -0.3].map((z, j) => (
+            <group key={`cab-leg-${i}-${j}`} position={[u * flowSign, 0, z]}>
               <TechnicalMesh
-                geometry={geoms.legColumn}
+                geometry={geoms.legTubeCab}
                 color={CAD_PALETTE.stainlessPolished}
-                position={[0, 0.37, 0]}
+                position={[0, 0.092, 0]}
                 edgeThreshold={EDGE_THRESHOLD.CURVED}
-                onSelect={selectHandler('frame-cabinet')}
               />
               <TechnicalMesh
                 geometry={geoms.footPad}
                 color={CAD_PALETTE.frameBaseDark}
-                position={[0, 0.0125, 0]}
+                position={[0, 0.011, 0]}
                 edgeThreshold={EDGE_THRESHOLD.CURVED}
-                onSelect={selectHandler('frame-cabinet')}
               />
             </group>
           )),
         )}
 
+        {/* 4 Conveyor Frame Legs (mounted outside central chain slot) */}
+        {[-1.86, -0.92, 1.04, 1.9].map((u, i) => (
+          <group key={`conv-leg-pair-${i}`} position={[u * flowSign, 0, 0]}>
+            {[-1, 1].map((side) => (
+              <group key={side} position={[0, 0, side * railZ]}>
+                <TechnicalMesh
+                  geometry={geoms.legTubeConv}
+                  color={CAD_PALETTE.stainlessPolished}
+                  position={[0, 0.427, 0]}
+                  edgeThreshold={EDGE_THRESHOLD.CURVED}
+                  onSelect={selectHandler('frame-cabinet')}
+                />
+                <TechnicalMesh
+                  geometry={geoms.legSpindle}
+                  color={CAD_PALETTE.frameBaseDark}
+                  position={[0, 0.032, 0]}
+                  edges={false}
+                />
+                <TechnicalMesh
+                  geometry={geoms.footPad}
+                  color={CAD_PALETTE.frameBaseDark}
+                  position={[0, 0.011, 0]}
+                  edgeThreshold={EDGE_THRESHOLD.CURVED}
+                />
+              </group>
+            ))}
+            <TechnicalMesh
+              geometry={geoms.crossTieInfeed}
+              color={CAD_PALETTE.stainlessPolished}
+              position={[0, 0.3, 0]}
+            />
+          </group>
+        ))}
+
         <SpecPin3D
           spec={SPEC_MAP['frame-cabinet']}
           lang={lang}
-          position={[0.16 * flowSign, 1.54, -0.3]}
+          position={[0.08 * flowSign, 1.54, -0.44]}
           selected={selectedSpecId === 'frame-cabinet'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ② Infeed Lug Chain Conveyor + Synchronized Pusher Lugs & Raw Products */}
+      {/* ② Infeed Lug Chain Conveyor with Split Deck & Diving Pusher Lugs */}
       <group position={getOffset('infeed-conveyor')}>
-        <TechnicalMesh
-          geometry={geoms.infeedBed}
-          color={CAD_PALETTE.beltSlateBlue}
-          position={[-1.26 * flowSign, DECK_HEIGHT_M - 0.036, 0]}
-          selected={selectedSpecId === 'infeed-conveyor'}
-          onSelect={selectHandler('infeed-conveyor')}
-        />
-        <TechnicalMesh
-          geometry={geoms.chainSlot}
-          color="#1E293B"
-          position={[-1.26 * flowSign, DECK_HEIGHT_M + 0.002, 0]}
-          edges={false}
-        />
         {[-1, 1].map((side) => (
-          <TechnicalMesh
-            key={side}
-            geometry={geoms.infeedGuide}
-            color={CAD_PALETTE.stainlessPolished}
-            position={[
-              -1.26 * flowSign,
-              DECK_HEIGHT_M + 0.022,
-              side * (prodW * 0.5 + 0.024),
-            ]}
-            selected={selectedSpecId === 'infeed-conveyor'}
-            onSelect={selectHandler('infeed-conveyor')}
-          />
+          <React.Fragment key={side}>
+            <TechnicalMesh
+              geometry={geoms.infeedRail}
+              color={CAD_PALETTE.beltSlateBlue}
+              position={[-1.3 * flowSign, DECK_HEIGHT_M - 0.044, side * railZ]}
+              selected={selectedSpecId === 'infeed-conveyor'}
+              onSelect={selectHandler('infeed-conveyor')}
+            />
+            <TechnicalMesh
+              geometry={geoms.infeedDeckStrip}
+              color="#CBD5E1"
+              position={[-1.3 * flowSign, DECK_HEIGHT_M - 0.006, side * stripCenterZ]}
+              onSelect={selectHandler('infeed-conveyor')}
+            />
+            <TechnicalMesh
+              geometry={geoms.infeedGuideRail}
+              color={CAD_PALETTE.stainlessPolished}
+              position={[
+                -1.3 * flowSign,
+                DECK_HEIGHT_M + Math.max(0.02, prodH * 0.55),
+                side * (prodW * 0.5 + 0.016),
+              ]}
+            />
+          </React.Fragment>
         ))}
-        {[-2.02, -0.5].map((u, idx) => (
+
+        {/* Tail & Drive Sprockets inside the open chain slot */}
+        {[U_INFEED_TAIL, U_INFEED_DRIVE].map((u, idx) => (
           <group
             key={idx}
             ref={(el) => {
               infeedSprocketRefs.current[idx] = el;
             }}
-            position={[u * flowSign, DECK_HEIGHT_M - 0.038, 0]}
+            position={[u * flowSign, SPROCKET_Y, 0]}
           >
             <TechnicalMesh
-              geometry={geoms.sprocket}
-              color={CAD_PALETTE.stainlessPolished}
+              geometry={geoms.sprocketDisc}
+              color={CAD_PALETTE.hmiSlate}
               rotation={[Math.PI / 2, 0, 0]}
               edgeThreshold={EDGE_THRESHOLD.CURVED}
+            />
+            <TechnicalMesh
+              geometry={geoms.sprocketShaft}
+              color={CAD_PALETTE.stainlessPolished}
+              rotation={[Math.PI / 2, 0, 0]}
+              edges={false}
             />
           </group>
         ))}
 
-        {/* Synchronized Amber Pusher Lugs */}
+        {/* Synchronized Diving Amber POM Pusher Lugs */}
         {Array.from({ length: MAX_VISIBLE_SLOTS }).map((_, idx) => (
           <group
             key={`lug-${idx}`}
@@ -388,8 +531,15 @@ export const FlowWrapperScene: React.FC<FlowWrapperSceneProps> = ({ params }) =>
             }}
           >
             <TechnicalMesh
+              geometry={geoms.lugBase}
+              color={CAD_PALETTE.hmiSlate}
+              position={[0, 0.005, 0]}
+              edges={false}
+            />
+            <TechnicalMesh
               geometry={geoms.lugTooth}
               color={CAD_PALETTE.lugAmber}
+              position={[0, lugH * 0.5 + 0.004, 0]}
               selected={selectedSpecId === 'infeed-conveyor'}
               onSelect={selectHandler('infeed-conveyor')}
             />
@@ -413,7 +563,7 @@ export const FlowWrapperScene: React.FC<FlowWrapperSceneProps> = ({ params }) =>
         ))}
 
         <FlowArrow3D
-          position={[-1.45 * flowSign, DECK_HEIGHT_M + prodH + 0.12, 0]}
+          position={[-1.45 * flowSign, DECK_HEIGHT_M + prodH + 0.14, 0]}
           flowSign={flowSign}
           color="#D97706"
         />
@@ -421,35 +571,52 @@ export const FlowWrapperScene: React.FC<FlowWrapperSceneProps> = ({ params }) =>
         <SpecPin3D
           spec={SPEC_MAP['infeed-conveyor']}
           lang={lang}
-          position={[-1.35 * flowSign, DECK_HEIGHT_M + 0.24, 0.16]}
+          position={[-1.35 * flowSign, DECK_HEIGHT_M + 0.24, railZ]}
           selected={selectedSpecId === 'infeed-conveyor'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ③ Film Unwind Roll & Dancer Tension Rollers */}
+      {/* ③ Cantilevered Film Unwind Roll & Continuous Tangent Web Path */}
       <group position={getOffset('film-unwind')}>
         <TechnicalMesh
-          geometry={geoms.unwindSupport}
+          geometry={geoms.unwindMast}
           color={CAD_PALETTE.stainlessPolished}
-          position={[-0.18 * flowSign, 1.36, -0.18]}
+          position={[0.06 * flowSign, 1.54, -0.22]}
           selected={selectedSpecId === 'film-unwind'}
           onSelect={selectHandler('film-unwind')}
         />
-        <group position={[-0.18 * flowSign, 1.6, 0]} ref={filmRollRef}>
+        <TechnicalMesh
+          geometry={geoms.unwindCantilever}
+          color={CAD_PALETTE.stainlessPolished}
+          position={[0.06 * flowSign, 1.6, -0.09]}
+        />
+
+        {/* Rotating Film Roll */}
+        <group position={[0.06 * flowSign, 1.6, 0]} ref={filmRollRef}>
           <TechnicalMesh
-            geometry={geoms.unwindMandrel}
+            geometry={geoms.unwindCore}
             color={CAD_PALETTE.hmiSlate}
             rotation={[Math.PI / 2, 0, 0]}
             edgeThreshold={EDGE_THRESHOLD.CURVED}
             onSelect={selectHandler('film-unwind')}
           />
+          {[-1, 1].map((side) => (
+            <TechnicalMesh
+              key={side}
+              geometry={geoms.unwindFlange}
+              color={CAD_PALETTE.frameBaseDark}
+              position={[0, 0, side * (filmRollW * 0.5 + 0.006)]}
+              rotation={[Math.PI / 2, 0, 0]}
+              edgeThreshold={EDGE_THRESHOLD.CURVED}
+            />
+          ))}
           <TechnicalMesh
             geometry={geoms.filmRoll}
             color={CAD_PALETTE.filmSky}
             rotation={[Math.PI / 2, 0, 0]}
-            opacity={Math.max(0.25, Math.min(0.88, filmAlpha + 0.2))}
+            opacity={Math.max(0.28, Math.min(0.86, filmAlpha + 0.2))}
             renderOrder={RENDER_ORDER.PACKAGING_FILM}
             edgeThreshold={EDGE_THRESHOLD.CURVED}
             selected={selectedSpecId === 'film-unwind'}
@@ -457,32 +624,65 @@ export const FlowWrapperScene: React.FC<FlowWrapperSceneProps> = ({ params }) =>
           />
         </group>
 
-        {/* Dancer & Idler Rollers */}
+        {/* Rear stainless film-thread bracket plate anchoring R1, R2, R3 to unwind mast */}
+        <TechnicalMesh
+          geometry={geoms.rollerBracketPlate}
+          color={CAD_PALETTE.frameSteel}
+          position={[-0.22 * flowSign, 1.48, -0.22]}
+          selected={selectedSpecId === 'film-unwind'}
+          onSelect={selectHandler('film-unwind')}
+        />
         {[
-          [-0.36, 1.44],
-          [-0.26, 1.28],
-          [-0.38, 1.14],
-        ].map(([u, y], idx) => (
+          { u: -0.24, y: 1.72 },
+          { u: -0.44, y: 1.42 },
+          { u: -0.46, y: 1.18 },
+        ].map((r, i) => (
           <TechnicalMesh
-            key={idx}
-            meshRef={(el) => {
-              dancerRollRefs.current[idx] = el;
-            }}
-            geometry={geoms.dancerRoller}
-            color={CAD_PALETTE.stainlessPolished}
-            position={[u * flowSign, y, 0]}
+            key={`standoff-${i}`}
+            geometry={geoms.rollerStandoff}
+            color={CAD_PALETTE.hmiSlate}
+            position={[r.u * flowSign, r.y, -0.11]}
             rotation={[Math.PI / 2, 0, 0]}
-            edgeThreshold={EDGE_THRESHOLD.CURVED}
-            onSelect={selectHandler('film-unwind')}
+            edges={false}
           />
         ))}
 
-        {/* Slanted Film Web Feeding down into Forming Box */}
+        {/* Guide Roller 1, Dancer Roller 2 (+ pivot arm), Spreader Roller 3 */}
+        <TechnicalMesh
+          meshRef={roller1Ref}
+          geometry={geoms.guideRoller}
+          color={CAD_PALETTE.stainlessPolished}
+          position={[-0.24 * flowSign, 1.72, 0]}
+          rotation={[Math.PI / 2, 0, 0]}
+          edgeThreshold={EDGE_THRESHOLD.CURVED}
+        />
+        <TechnicalMesh
+          geometry={geoms.dancerArm}
+          color={CAD_PALETTE.frameBaseDark}
+          position={[-0.34 * flowSign, 1.46, -0.19]}
+          rotation={[0, 0, flowSign * 0.34]}
+        />
+        <TechnicalMesh
+          meshRef={roller2Ref}
+          geometry={geoms.guideRoller}
+          color={CAD_PALETTE.stainlessPolished}
+          position={[-0.44 * flowSign, 1.42, 0]}
+          rotation={[Math.PI / 2, 0, 0]}
+          edgeThreshold={EDGE_THRESHOLD.CURVED}
+        />
+        <TechnicalMesh
+          meshRef={roller3Ref}
+          geometry={geoms.guideRoller}
+          color={CAD_PALETTE.stainlessPolished}
+          position={[-0.46 * flowSign, 1.18, 0]}
+          rotation={[Math.PI / 2, 0, 0]}
+          edgeThreshold={EDGE_THRESHOLD.CURVED}
+        />
+
+        {/* Continuous Tangent Translucent Film Web Ribbon */}
         {filmAlpha > 0.02 && (
           <mesh
-            geometry={geoms.filmSheetSlant}
-            position={[-0.32 * flowSign, 1.31, 0]}
-            rotation={[Math.PI / 2, flowSign * 0.96, 0]}
+            geometry={geoms.filmWebRibbon}
             renderOrder={RENDER_ORDER.PACKAGING_FILM}
             onClick={(e) => {
               e.stopPropagation();
@@ -498,225 +698,346 @@ export const FlowWrapperScene: React.FC<FlowWrapperSceneProps> = ({ params }) =>
         <SpecPin3D
           spec={SPEC_MAP['film-unwind']}
           lang={lang}
-          position={[-0.18 * flowSign, 1.84, 0]}
+          position={[0.06 * flowSign, 1.84, 0]}
           selected={selectedSpecId === 'film-unwind'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ④ Adjustable Forming Box (Shoulder) & Continuous Film Tube */}
+      {/* ④ HOLLOW Adjustable Forming Box (Shoulder) & Hollow 4-Wall Film Tube */}
       <group position={getOffset('forming-box')}>
-        <TechnicalMesh
-          geometry={geoms.formerCollar}
-          color={CAD_PALETTE.stainlessPolished}
-          position={[-0.34 * flowSign, packCenterY + 0.018, 0]}
-          selected={selectedSpecId === 'forming-box'}
-          onSelect={selectHandler('forming-box')}
-        />
-        <TechnicalMesh
-          geometry={geoms.formerWing}
-          color={CAD_PALETTE.frameSteel}
-          position={[-0.36 * flowSign, packCenterY + prodH * 0.5 + 0.055, 0]}
-          rotation={[0, 0, flowSign * -0.22]}
-          selected={selectedSpecId === 'forming-box'}
-          onSelect={selectHandler('forming-box')}
-        />
-        {/* Width & Height Adjustment Handwheels */}
-        <TechnicalMesh
-          geometry={geoms.handwheelPost}
-          color={CAD_PALETTE.hmiSlate}
-          position={[-0.34 * flowSign, packCenterY + prodH * 0.5 + 0.12, 0]}
-          edgeThreshold={EDGE_THRESHOLD.CURVED}
-        />
-        <TechnicalMesh
-          geometry={geoms.handwheelRim}
-          color={CAD_PALETTE.hmiSlate}
-          position={[-0.34 * flowSign, packCenterY + prodH * 0.5 + 0.19, 0]}
-          rotation={[Math.PI / 2, 0, 0]}
-          edges={false}
-        />
+        <group position={[(U_FORMER_START + U_FORMER_END) * 0.5 * flowSign, 0, 0]}>
+          {/* Top roof plate */}
+          <TechnicalMesh
+            geometry={geoms.formerTop}
+            color={CAD_PALETTE.stainlessPolished}
+            position={[0, packTopY + 0.022, 0]}
+            selected={selectedSpecId === 'forming-box'}
+            onSelect={selectHandler('forming-box')}
+          />
+          {/* Left & right open-tunnel side plates */}
+          {[-1, 1].map((side) => (
+            <React.Fragment key={side}>
+              <TechnicalMesh
+                geometry={geoms.formerSide}
+                color={CAD_PALETTE.stainlessPolished}
+                position={[0, DECK_HEIGHT_M + (prodH + 0.026) * 0.5 + 0.004, side * (prodW * 0.5 + 0.017)]}
+                selected={selectedSpecId === 'forming-box'}
+                onSelect={selectHandler('forming-box')}
+              />
+              {/* Flared stainless folding shoulder plow wings */}
+              <TechnicalMesh
+                geometry={geoms.formerWing}
+                color={CAD_PALETTE.frameSteel}
+                position={[-0.03 * flowSign, packTopY + 0.044, side * (prodW * 0.5 + 0.04)]}
+                rotation={[side * 0.52, 0, flowSign * -0.18]}
+              />
+            </React.Fragment>
+          ))}
+          {/* Overhead adjustment yoke & handwheel strictly above roof */}
+          <TechnicalMesh
+            geometry={geoms.formerYoke}
+            color={CAD_PALETTE.frameBaseDark}
+            position={[0.02 * flowSign, packTopY + 0.046, 0]}
+          />
+          <TechnicalMesh
+            geometry={geoms.handwheelScrew}
+            color={CAD_PALETTE.hmiSlate}
+            position={[0.02 * flowSign, packTopY + 0.11, 0]}
+            edgeThreshold={EDGE_THRESHOLD.CURVED}
+          />
+          <TechnicalMesh
+            geometry={geoms.handwheelRim}
+            color={CAD_PALETTE.hmiSlate}
+            position={[0.02 * flowSign, packTopY + 0.17, 0]}
+            rotation={[Math.PI / 2, 0, 0]}
+            edges={false}
+          />
+        </group>
 
-        {/* Continuous Translucent Film Tube Wrapping Products from Former to Rotary Crimper */}
+        {/* Continuous HOLLOW 4-Wall Translucent Film Tube + Bottom Fin Strip */}
+        {filmAlpha > 0.02 && (
+          <group position={[tubeCenterU * flowSign, 0, 0]}>
+            <TechnicalMesh
+              geometry={geoms.tubeTopBottom}
+              color={CAD_PALETTE.filmSky}
+              position={[0, packTopY + 0.012, 0]}
+              opacity={filmAlpha}
+              renderOrder={RENDER_ORDER.PACKAGING_FILM}
+              edges={false}
+            />
+            <TechnicalMesh
+              geometry={geoms.tubeTopBottom}
+              color={CAD_PALETTE.filmSky}
+              position={[0, DECK_HEIGHT_M + 0.001, 0]}
+              opacity={filmAlpha * 0.75}
+              renderOrder={RENDER_ORDER.PACKAGING_FILM}
+              edges={false}
+            />
+            {[-1, 1].map((side) => (
+              <TechnicalMesh
+                key={side}
+                geometry={geoms.tubeSide}
+                color={CAD_PALETTE.filmSky}
+                position={[0, packCenterY, side * (prodW * 0.5 + 0.01)]}
+                opacity={filmAlpha}
+                renderOrder={RENDER_ORDER.PACKAGING_FILM}
+                edges={false}
+              />
+            ))}
+          </group>
+        )}
+        {/* Hanging longitudinal fin strip feeding directly between kissing fin-seal wheel rims */}
         <TechnicalMesh
-          geometry={geoms.filmTubeBody}
+          geometry={geoms.tubeFinStrip}
           color={CAD_PALETTE.filmSky}
-          position={[((U_FORMER_ENTRY + U_CRIMPER) / 2) * flowSign, packCenterY, 0]}
-          opacity={filmAlpha}
+          position={[0.18 * flowSign, 0.878, 0]}
+          opacity={Math.max(0.35, filmAlpha)}
           renderOrder={RENDER_ORDER.PACKAGING_FILM}
-          selected={selectedSpecId === 'forming-box'}
-          onSelect={selectHandler('forming-box')}
+          edges={false}
         />
 
         <SpecPin3D
           spec={SPEC_MAP['forming-box']}
           lang={lang}
-          position={[-0.34 * flowSign, packCenterY + prodH * 0.5 + 0.28, 0.14]}
+          position={[-0.32 * flowSign, packTopY + 0.25, 0.14]}
           selected={selectedSpecId === 'forming-box'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ⑤ Fin-Seal Pull & Heated Wheel Assembly */}
+      {/* ⑤ Under-Deck Kissing Fin-Seal Wheel Assembly */}
       <group position={getOffset('fin-seal-wheels')}>
         <TechnicalMesh
-          geometry={geoms.finDeckBox}
+          geometry={geoms.finGearbox}
           color={CAD_PALETTE.frameBaseDark}
-          position={[0.16 * flowSign, DECK_HEIGHT_M - 0.055, 0]}
+          position={[0.16 * flowSign, 0.785, 0]}
           selected={selectedSpecId === 'fin-seal-wheels'}
           onSelect={selectHandler('fin-seal-wheels')}
         />
-        {[-0.02, 0.16, 0.34].map((u, idx) => (
-          <React.Fragment key={idx}>
-            <group
-              ref={(el) => {
-                finWheelLeftRefs.current[idx] = el;
-              }}
-              position={[u * flowSign, DECK_HEIGHT_M - 0.008, -0.056]}
-            >
-              <TechnicalMesh
-                geometry={geoms.finWheel}
-                color={idx === 1 ? CAD_PALETTE.copperHeat : CAD_PALETTE.lugAmber}
-                edgeThreshold={EDGE_THRESHOLD.CURVED}
-                selected={selectedSpecId === 'fin-seal-wheels'}
-                onSelect={selectHandler('fin-seal-wheels')}
-              />
-              <TechnicalMesh
-                geometry={geoms.finHub}
-                color={CAD_PALETTE.hmiSlate}
-                edgeThreshold={EDGE_THRESHOLD.CURVED}
-              />
-            </group>
-            <group
-              ref={(el) => {
-                finWheelRightRefs.current[idx] = el;
-              }}
-              position={[u * flowSign, DECK_HEIGHT_M - 0.008, 0.056]}
-            >
-              <TechnicalMesh
-                geometry={geoms.finWheel}
-                color={idx === 1 ? CAD_PALETTE.copperHeat : CAD_PALETTE.lugAmber}
-                edgeThreshold={EDGE_THRESHOLD.CURVED}
-                selected={selectedSpecId === 'fin-seal-wheels'}
-                onSelect={selectHandler('fin-seal-wheels')}
-              />
-              <TechnicalMesh
-                geometry={geoms.finHub}
-                color={CAD_PALETTE.hmiSlate}
-                edgeThreshold={EDGE_THRESHOLD.CURVED}
-              />
-            </group>
-          </React.Fragment>
+        <TechnicalMesh
+          geometry={geoms.finBracketBack}
+          color={CAD_PALETTE.stainlessPolished}
+          position={[0.16 * flowSign, 0.785, -0.14]}
+        />
+        {/* Slotted deck rails bridging former to crimper */}
+        {[-1, 1].map((side) => (
+          <TechnicalMesh
+            key={side}
+            geometry={geoms.finDeckSide}
+            color="#CBD5E1"
+            position={[0.16 * flowSign, DECK_HEIGHT_M - 0.006, side * (prodW * 0.25 + 0.028)]}
+          />
         ))}
+        {/* 3 Counter-Rotating Pinch Pairs gripping the center fin strip */}
+        {[0.0, 0.16, 0.32].map((u, idx) => {
+          const discColor =
+            idx === 1 ? CAD_PALETTE.copperHeat : idx === 2 ? CAD_PALETTE.lugAmber : '#64748B';
+          return (
+            <React.Fragment key={idx}>
+              <group
+                ref={(el) => {
+                  finWheelBackRefs.current[idx] = el;
+                }}
+                position={[u * flowSign, 0.874, -0.038]}
+              >
+                <TechnicalMesh
+                  geometry={geoms.finDisc}
+                  color={discColor}
+                  edgeThreshold={EDGE_THRESHOLD.CURVED}
+                  selected={selectedSpecId === 'fin-seal-wheels'}
+                  onSelect={selectHandler('fin-seal-wheels')}
+                />
+                <TechnicalMesh
+                  geometry={geoms.finShaft}
+                  color={CAD_PALETTE.hmiSlate}
+                  position={[0, -0.038, 0]}
+                  edges={false}
+                />
+              </group>
+              <group
+                ref={(el) => {
+                  finWheelFrontRefs.current[idx] = el;
+                }}
+                position={[u * flowSign, 0.874, 0.038]}
+              >
+                <TechnicalMesh
+                  geometry={geoms.finDisc}
+                  color={discColor}
+                  edgeThreshold={EDGE_THRESHOLD.CURVED}
+                  selected={selectedSpecId === 'fin-seal-wheels'}
+                  onSelect={selectHandler('fin-seal-wheels')}
+                />
+                <TechnicalMesh
+                  geometry={geoms.finShaft}
+                  color={CAD_PALETTE.hmiSlate}
+                  position={[0, -0.038, 0]}
+                  edges={false}
+                />
+              </group>
+              {idx === 1 &&
+                [-1, 1].map((s) => (
+                  <TechnicalMesh
+                    key={s}
+                    geometry={geoms.finHeaterBlock}
+                    color={CAD_PALETTE.copperHeat}
+                    position={[u * flowSign, 0.858, s * 0.088]}
+                  />
+                ))}
+            </React.Fragment>
+          );
+        })}
 
         <SpecPin3D
           spec={SPEC_MAP['fin-seal-wheels']}
           lang={lang}
-          position={[0.16 * flowSign, DECK_HEIGHT_M - 0.02, 0.22]}
+          position={[0.16 * flowSign, 0.84, 0.22]}
           selected={selectedSpecId === 'fin-seal-wheels'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ⑥ Rotary End-Seal Crimpers & Flying Knife (1:1 Phase Synced) */}
+      {/* ⑥ Kissing Dual-Jaw Rotary End-Seal Crimpers (1:1 Phase Locked) */}
       <group position={getOffset('rotary-crimpers')}>
+        <TechnicalMesh
+          geometry={geoms.crimperBridge}
+          color={CAD_PALETTE.stainlessPolished}
+          position={[U_CRIMPER * flowSign, 0.77, 0]}
+        />
         {[-1, 1].map((side) => (
           <TechnicalMesh
             key={side}
             geometry={geoms.crimperTower}
             color={CAD_PALETTE.stainlessPolished}
-            position={[
-              U_CRIMPER * flowSign,
-              packCenterY + 0.02,
-              side * Math.max(0.18, prodW * 0.5 + 0.11),
-            ]}
+            position={[U_CRIMPER * flowSign, packCenterY, side * (prodW * 0.5 + 0.095)]}
             selected={selectedSpecId === 'rotary-crimpers'}
             onSelect={selectHandler('rotary-crimpers')}
           />
         ))}
 
-        {/* Upper Dual-Jaw Rotary Crimper Shaft */}
+        {/* Upper Dual-Jaw Shaft */}
         <group
           ref={upperCrimperRef}
-          position={[U_CRIMPER * flowSign, packCenterY + jawCenterOffsetY, 0]}
+          position={[U_CRIMPER * flowSign, packCenterY + jawRadius, 0]}
         >
           <TechnicalMesh
             geometry={geoms.crimperShaft}
             color={CAD_PALETTE.stainlessPolished}
             rotation={[Math.PI / 2, 0, 0]}
             edgeThreshold={EDGE_THRESHOLD.CURVED}
-            onSelect={selectHandler('rotary-crimpers')}
           />
           <TechnicalMesh
-            geometry={geoms.crimperJawBar}
-            color={CAD_PALETTE.crimsonSeal}
-            selected={selectedSpecId === 'rotary-crimpers'}
-            onSelect={selectHandler('rotary-crimpers')}
+            geometry={geoms.crimperHub}
+            color={CAD_PALETTE.hmiSlate}
+            rotation={[Math.PI / 2, 0, 0]}
+            edgeThreshold={EDGE_THRESHOLD.CURVED}
           />
-          <TechnicalMesh
-            geometry={geoms.knifeInsert}
-            color="#0F172A"
-            edges={false}
-          />
+          {[-1, 1].map((armDir) => (
+            <group key={armDir}>
+              <TechnicalMesh
+                geometry={geoms.crimperArm}
+                color={CAD_PALETTE.frameBaseDark}
+                position={[0, armDir * geoms.jawArmLen * 0.5, 0]}
+              />
+              <TechnicalMesh
+                geometry={geoms.crimperHeaterTip}
+                color={CAD_PALETTE.crimsonSeal}
+                position={[0, armDir * (jawRadius - 0.009), 0]}
+                selected={selectedSpecId === 'rotary-crimpers'}
+                onSelect={selectHandler('rotary-crimpers')}
+              />
+              <TechnicalMesh
+                geometry={geoms.crimperKnife}
+                color="#0F172A"
+                position={[0, armDir * (jawRadius - 0.001), 0]}
+                edges={false}
+              />
+            </group>
+          ))}
         </group>
 
         {/* Lower Counter-Rotating Anvil Crimper Shaft */}
         <group
           ref={lowerCrimperRef}
-          position={[U_CRIMPER * flowSign, packCenterY - jawCenterOffsetY, 0]}
+          position={[U_CRIMPER * flowSign, packCenterY - jawRadius, 0]}
         >
           <TechnicalMesh
             geometry={geoms.crimperShaft}
             color={CAD_PALETTE.stainlessPolished}
             rotation={[Math.PI / 2, 0, 0]}
             edgeThreshold={EDGE_THRESHOLD.CURVED}
-            onSelect={selectHandler('rotary-crimpers')}
           />
           <TechnicalMesh
-            geometry={geoms.crimperJawBar}
-            color={CAD_PALETTE.crimsonSeal}
-            selected={selectedSpecId === 'rotary-crimpers'}
-            onSelect={selectHandler('rotary-crimpers')}
+            geometry={geoms.crimperHub}
+            color={CAD_PALETTE.hmiSlate}
+            rotation={[Math.PI / 2, 0, 0]}
+            edgeThreshold={EDGE_THRESHOLD.CURVED}
           />
+          {[-1, 1].map((armDir) => (
+            <group key={armDir}>
+              <TechnicalMesh
+                geometry={geoms.crimperArm}
+                color={CAD_PALETTE.frameBaseDark}
+                position={[0, armDir * geoms.jawArmLen * 0.5, 0]}
+              />
+              <TechnicalMesh
+                geometry={geoms.crimperHeaterTip}
+                color={CAD_PALETTE.crimsonSeal}
+                position={[0, armDir * (jawRadius - 0.009), 0]}
+                selected={selectedSpecId === 'rotary-crimpers'}
+                onSelect={selectHandler('rotary-crimpers')}
+              />
+            </group>
+          ))}
         </group>
 
         <SpecPin3D
           spec={SPEC_MAP['rotary-crimpers']}
           lang={lang}
-          position={[U_CRIMPER * flowSign, packCenterY + 0.3, 0.16]}
+          position={[U_CRIMPER * flowSign, packCenterY + jawRadius + 0.14, 0.16]}
           selected={selectedSpecId === 'rotary-crimpers'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ⑦ Sanitary Food-Blue Discharge Conveyor + Finished Pillow/Gusseted Packs */}
+      {/* ⑦ Food-Blue Discharge Conveyor + Finished Pillow/Gusseted Packs */}
       <group position={getOffset('discharge-conveyor')}>
-        <TechnicalMesh
-          geometry={geoms.dischargeBed}
-          color={CAD_PALETTE.stainlessPolished}
-          position={[1.44 * flowSign, DECK_HEIGHT_M - 0.045, 0]}
-          selected={selectedSpecId === 'discharge-conveyor'}
-          onSelect={selectHandler('discharge-conveyor')}
-        />
+        {[-1, 1].map((side) => (
+          <TechnicalMesh
+            key={side}
+            geometry={geoms.dischargeRail}
+            color={CAD_PALETTE.stainlessPolished}
+            position={[(U_DISCHARGE_START + U_DISCHARGE_END) * 0.5 * flowSign, DECK_HEIGHT_M - 0.044, side * railZ]}
+            selected={selectedSpecId === 'discharge-conveyor'}
+            onSelect={selectHandler('discharge-conveyor')}
+          />
+        ))}
         <TechnicalMesh
           geometry={geoms.dischargeBelt}
           color={CAD_PALETTE.beltFoodBlue}
-          position={[1.44 * flowSign, DECK_HEIGHT_M - 0.041, 0]}
+          position={[(U_DISCHARGE_START + U_DISCHARGE_END) * 0.5 * flowSign, DECK_HEIGHT_M - 0.036, 0]}
           selected={selectedSpecId === 'discharge-conveyor'}
           onSelect={selectHandler('discharge-conveyor')}
         />
-        {[0.84, 2.04].map((u, idx) => (
-          <TechnicalMesh
+        {[U_DISCHARGE_START + 0.03, U_DISCHARGE_END - 0.03].map((u, idx) => (
+          <group
             key={idx}
-            geometry={geoms.dischargeRoller}
-            color={CAD_PALETTE.beltFoodBlue}
-            position={[u * flowSign, DECK_HEIGHT_M - 0.041, 0]}
-            rotation={[Math.PI / 2, 0, 0]}
-            edgeThreshold={EDGE_THRESHOLD.CURVED}
-          />
+            ref={(el) => {
+              dischargeRollerRefs.current[idx] = el;
+            }}
+            position={[u * flowSign, DECK_HEIGHT_M - 0.036, 0]}
+          >
+            <TechnicalMesh
+              geometry={geoms.dischargeRoller}
+              color={CAD_PALETTE.beltFoodBlue}
+              rotation={[Math.PI / 2, 0, 0]}
+              edgeThreshold={EDGE_THRESHOLD.CURVED}
+            />
+          </group>
         ))}
 
         {/* Finished Wrapped Packs Exiting Machine */}
@@ -727,13 +1048,11 @@ export const FlowWrapperScene: React.FC<FlowWrapperSceneProps> = ({ params }) =>
               wrappedPackRefs.current[idx] = el;
             }}
           >
-            {/* Inner product visible through semi-transparent film */}
             <TechnicalMesh
               geometry={geoms.rawProduct}
               color={CAD_PALETTE.productBiscuit}
               edges={false}
             />
-            {/* Sealed pillow/gusseted film pouch */}
             <TechnicalMesh
               geometry={geoms.wrappedBody}
               color={CAD_PALETTE.productPack}
@@ -741,15 +1060,12 @@ export const FlowWrapperScene: React.FC<FlowWrapperSceneProps> = ({ params }) =>
               renderOrder={RENDER_ORDER.PACKAGING_FILM}
               onSelect={selectHandler('discharge-conveyor')}
             />
-            {/* Front & Rear Crimped End-Seal Fins */}
             {[-1, 1].map((endSign) => (
               <TechnicalMesh
                 key={endSign}
                 geometry={geoms.endSealFin}
-                color={
-                  params.sealStyle === 'gusseted' ? '#0284C7' : CAD_PALETTE.filmSky
-                }
-                position={[endSign * (prodL * 0.5 + 0.015), -prodH * 0.12, 0]}
+                color={params.sealStyle === 'gusseted' ? '#0284C7' : CAD_PALETTE.filmSky}
+                position={[endSign * (prodL * 0.5 + 0.015), -prodH * 0.1, 0]}
                 opacity={Math.max(0.45, Math.min(0.98, filmAlpha + 0.35))}
                 renderOrder={RENDER_ORDER.PACKAGING_FILM}
               />
@@ -758,7 +1074,7 @@ export const FlowWrapperScene: React.FC<FlowWrapperSceneProps> = ({ params }) =>
         ))}
 
         <FlowArrow3D
-          position={[1.55 * flowSign, DECK_HEIGHT_M + prodH + 0.12, 0]}
+          position={[1.55 * flowSign, DECK_HEIGHT_M + prodH + 0.14, 0]}
           flowSign={flowSign}
           color="#059669"
         />
@@ -766,103 +1082,153 @@ export const FlowWrapperScene: React.FC<FlowWrapperSceneProps> = ({ params }) =>
         <SpecPin3D
           spec={SPEC_MAP['discharge-conveyor']}
           lang={lang}
-          position={[1.48 * flowSign, DECK_HEIGHT_M + 0.22, 0.16]}
+          position={[1.48 * flowSign, DECK_HEIGHT_M + 0.22, railZ]}
           selected={selectedSpecId === 'discharge-conveyor'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ⑧ Interlocked Polycarbonate Safety Enclosure */}
+      {/* ⑧ Framed Gull-Wing Safety Enclosure (strictly guarding fin-seal & crimpers: u ∈ [-0.13, +0.85], clears dischargeBelt!) */}
       <group position={getOffset('safety-guarding')}>
-        <TechnicalMesh
-          geometry={geoms.guardHood}
-          color={CAD_PALETTE.guardPolycarb}
-          position={[0.22 * flowSign, 1.15, 0.04]}
-          opacity={guardAlpha}
-          renderOrder={RENDER_ORDER.SAFETY_GUARD}
-          selected={selectedSpecId === 'safety-guarding'}
-          onSelect={selectHandler('safety-guarding')}
-        />
-        {guardAlpha > 0.04 &&
-          [-0.5, 0.22, 0.94].map((u, idx) => (
+        {guardAlpha > 0.03 && (
+          <group position={[0.36 * flowSign, 0, 0]}>
             <TechnicalMesh
-              key={idx}
-              geometry={geoms.guardPillar}
-              color={CAD_PALETTE.stainlessPolished}
-              position={[
-                u * flowSign,
-                1.15,
-                Math.max(0.27, (prodW + 0.4) * 0.5) + 0.04,
-              ]}
-              opacity={Math.min(1, guardAlpha + 0.45)}
+              geometry={geoms.guardTopGlass}
+              color={CAD_PALETTE.guardPolycarb}
+              position={[0, 1.4, -0.02 + railZ * 0.25]}
+              opacity={guardAlpha}
               renderOrder={RENDER_ORDER.SAFETY_GUARD}
+              edges={false}
               onSelect={selectHandler('safety-guarding')}
             />
-          ))}
+            <TechnicalMesh
+              geometry={geoms.guardFrontGlass}
+              color={CAD_PALETTE.guardPolycarb}
+              position={[0, 1.16, railZ + 0.1]}
+              opacity={guardAlpha}
+              renderOrder={RENDER_ORDER.SAFETY_GUARD}
+              edges={false}
+              selected={selectedSpecId === 'safety-guarding'}
+              onSelect={selectHandler('safety-guarding')}
+            />
+            {[-0.49, 0.49].map((du, idx) => (
+              <TechnicalMesh
+                key={idx}
+                geometry={geoms.guardEndGlass}
+                color={CAD_PALETTE.guardPolycarb}
+                position={[du * flowSign, 1.16, -0.02 + railZ * 0.25]}
+                opacity={guardAlpha * 0.8}
+                renderOrder={RENDER_ORDER.SAFETY_GUARD}
+                edges={false}
+              />
+            ))}
+            {/* Crisp Aluminum Framing Rails */}
+            {[1.4, 0.92].map((y, idx) => (
+              <TechnicalMesh
+                key={idx}
+                geometry={geoms.guardFrameLong}
+                color={CAD_PALETTE.stainlessPolished}
+                position={[0, y, railZ + 0.1]}
+                opacity={Math.min(1, guardAlpha + 0.55)}
+                renderOrder={RENDER_ORDER.SAFETY_GUARD}
+              />
+            ))}
+            {[-0.49, 0, 0.49].map((du, idx) => (
+              <TechnicalMesh
+                key={idx}
+                geometry={geoms.guardFramePost}
+                color={CAD_PALETTE.stainlessPolished}
+                position={[du * flowSign, 1.16, railZ + 0.1]}
+                opacity={Math.min(1, guardAlpha + 0.55)}
+                renderOrder={RENDER_ORDER.SAFETY_GUARD}
+              />
+            ))}
+            <TechnicalMesh
+              geometry={geoms.guardHandle}
+              color={CAD_PALETTE.hmiSlate}
+              position={[0, 1.0, railZ + 0.128]}
+              rotation={[0, 0, Math.PI / 2]}
+              edges={false}
+            />
+          </group>
+        )}
 
         <SpecPin3D
           spec={SPEC_MAP['safety-guarding']}
           lang={lang}
-          position={[0.28 * flowSign, 1.44, 0.26]}
+          position={[0.36 * flowSign, 1.44, railZ + 0.1]}
           selected={selectedSpecId === 'safety-guarding'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ⑨ Rotatable HMI Swing Arm & Stack Light Beacon */}
+      {/* ⑨ Articulated HMI Swing Arm (shifted right to u=0.90 so crimpers stay unobstructed in ISO FRT!) & 3-Tier Andon Tower */}
       <group position={getOffset('hmi-arm')}>
         <TechnicalMesh
-          geometry={geoms.hmiBoomVert}
+          geometry={geoms.hmiPost}
           color={CAD_PALETTE.stainlessPolished}
-          position={[0.56 * flowSign, 1.56, -0.22]}
+          position={[0.9 * flowSign, 1.54, -0.26]}
           edgeThreshold={EDGE_THRESHOLD.CURVED}
-          onSelect={selectHandler('hmi-arm')}
         />
         <TechnicalMesh
-          geometry={geoms.hmiBoomHoriz}
+          geometry={geoms.hmiBoom}
           color={CAD_PALETTE.stainlessPolished}
-          position={[0.56 * flowSign, 1.67, 0.05]}
+          position={[0.9 * flowSign, 1.66, 0.04]}
           rotation={[Math.PI / 2, 0, 0]}
           edgeThreshold={EDGE_THRESHOLD.CURVED}
-          onSelect={selectHandler('hmi-arm')}
         />
         <TechnicalMesh
-          geometry={geoms.hmiPanel}
-          color={CAD_PALETTE.hmiSlate}
-          position={[0.56 * flowSign, 1.54, 0.34]}
-          rotation={[-0.18, 0, 0]}
-          selected={selectedSpecId === 'hmi-arm'}
-          onSelect={selectHandler('hmi-arm')}
+          geometry={geoms.hmiDrop}
+          color={CAD_PALETTE.stainlessPolished}
+          position={[0.9 * flowSign, 1.6, 0.34]}
+          edgeThreshold={EDGE_THRESHOLD.CURVED}
         />
-        <TechnicalMesh
-          geometry={geoms.hmiScreen}
-          color={CAD_PALETTE.hmiScreen}
-          position={[0.56 * flowSign, 1.545, 0.366]}
-          rotation={[-0.18, 0, 0]}
-          edges={false}
-          onSelect={selectHandler('hmi-arm')}
-        />
+        <group position={[0.9 * flowSign, 1.52, 0.35]} rotation={[-0.18, 0, 0]}>
+          <TechnicalMesh
+            geometry={geoms.hmiHousing}
+            color={CAD_PALETTE.hmiSlate}
+            selected={selectedSpecId === 'hmi-arm'}
+            onSelect={selectHandler('hmi-arm')}
+          />
+          <mesh
+            geometry={geoms.hmiScreenPlane}
+            position={[0, 0, 0.021]}
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelectedSpecId('hmi-arm');
+            }}
+          >
+            <meshBasicMaterial map={hmiTexture} />
+          </mesh>
+        </group>
 
-        {/* Andon 3-Color Stack Light */}
+        {/* 3-Tier LED Andon Stack Light */}
         <TechnicalMesh
           geometry={geoms.stackPole}
           color={CAD_PALETTE.stainlessPolished}
-          position={[0.88 * flowSign, 1.57, -0.26]}
+          position={[1.0 * flowSign, 1.52, -0.44]}
           edgeThreshold={EDGE_THRESHOLD.CURVED}
         />
-        <TechnicalMesh
-          geometry={geoms.stackLamp}
-          color={derived.warnings.length > 0 ? '#F59E0B' : '#10B981'}
-          position={[0.88 * flowSign, 1.72, -0.26]}
-          edgeThreshold={EDGE_THRESHOLD.CURVED}
-        />
+        {[
+          { y: 1.66, color: derived.warnings.length > 0 ? '#94A3B8' : '#10B981' },
+          { y: 1.705, color: derived.warnings.length > 0 ? '#F59E0B' : '#94A3B8' },
+          { y: 1.75, color: '#CBD5E1' },
+        ].map((seg, i) => (
+          <TechnicalMesh
+            key={i}
+            geometry={geoms.stackSegment}
+            color={seg.color}
+            position={[1.0 * flowSign, seg.y, -0.44]}
+            edgeThreshold={EDGE_THRESHOLD.CURVED}
+          />
+        ))}
 
         <SpecPin3D
           spec={SPEC_MAP['hmi-arm']}
           lang={lang}
-          position={[0.56 * flowSign, 1.78, 0.34]}
+          position={[0.9 * flowSign, 1.74, 0.35]}
           selected={selectedSpecId === 'hmi-arm'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}

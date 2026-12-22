@@ -13,6 +13,7 @@ import { TechnicalMesh } from '../../primitives3d/TechnicalMesh';
 import { SpecPin3D } from '../../primitives3d/SpecPin3D';
 import { FlowArrow3D } from '../../primitives3d/FlowArrow3D';
 import { PortMarker3D } from '../../primitives3d/PortMarker3D';
+import { createHmiFaceplateTexture } from '../../primitives3d/cadGeometry';
 import {
   CASE_PACKER_DECK_M,
   getCasePackerPorts,
@@ -43,11 +44,26 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
   const explodeT = params.explode / 100;
   const guardAlpha = params.guardOpacity / 100;
   const caseAlpha = params.caseOpacity / 100;
+  const isSideLoad = params.loadStyle === 'sideLoad';
 
   const derived = useMemo(() => calculateCasePackerMetrics(params), [params]);
   const ports = useMemo(() => getCasePackerPorts(params), [params]);
 
-  // Physical unit dimensions in meters (1u = 1m) with visual min thickness (Guardrail #6)
+  // Live procedural HMI texture
+  const hmiTexture = useMemo(() => {
+    const modeTag = isSideLoad ? 'SIDE-LOAD' : 'TOP-LOAD';
+    const title = lang === 'zh' ? `ACP-TS-300 · ${modeTag}` : `ACP-TS-300 · ${modeTag}`;
+    const readout = `${derived.effectiveCasesPerMin.toFixed(1)} CPM`;
+    return createHmiFaceplateTexture(title, readout, '#F59E0B');
+  }, [lang, isSideLoad, derived.effectiveCasesPerMin]);
+
+  useEffect(() => {
+    return () => {
+      hmiTexture.dispose();
+    };
+  }, [hmiTexture]);
+
+  // Physical dimensions in meters (1u = 1m) with minimum visual thickness
   const packL = Math.max(0.08, params.packLength / 1000);
   const packW = Math.max(0.04, params.packWidth / 1000);
   const packH = Math.max(0.016, params.packHeight / 1000);
@@ -56,12 +72,19 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
   const arrayW = params.rowsR * (packW + 0.004);
   const arrayH = params.layersL * (packH + 0.003);
 
-  const wallT = 0.007; // Visual corrugated board thickness
-  const caseL = arrayL + 0.022;
-  const caseW = arrayW + 0.022;
-  const caseH = arrayH + 0.022;
+  const wallT = 0.007;
+  const caseL = arrayL + 0.024;
+  const caseW = arrayW + 0.024;
+  const caseH = arrayH + 0.024;
 
-  // Compute local C x R x L offsets centered around (0, 0, 0)
+  // Station coordinates along flow axis u and lateral axis z
+  const uCollation = -0.62;
+  const uLoadCase = 0.18;
+  const zInfeed = isSideLoad ? -0.26 : 0.0;
+  const zCaseLine = isSideLoad ? 0.24 : 0.0;
+  const magZ = isSideLoad ? 0.78 : -0.78;
+
+  // Local C x R x L pack offsets centered at (0, 0, 0)
   const packMatrixOffsets = useMemo(() => {
     const list: Array<[number, number, number]> = [];
     const stepX = packL + 0.004;
@@ -70,105 +93,130 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
     for (let l = 0; l < params.layersL; l++) {
       for (let r = 0; r < params.rowsR; r++) {
         for (let c = 0; c < params.colsC; c++) {
-          const x = (c - (params.colsC - 1) / 2) * stepX;
-          const y = (l - (params.layersL - 1) / 2) * stepY;
-          const z = (r - (params.rowsR - 1) / 2) * stepZ;
-          list.push([x, y, z]);
+          list.push([
+            (c - (params.colsC - 1) / 2) * stepX,
+            (l - (params.layersL - 1) / 2) * stepY,
+            (r - (params.rowsR - 1) / 2) * stepZ,
+          ]);
         }
       }
     }
     return list;
   }, [params.colsC, params.rowsR, params.layersL, packL, packW, packH]);
 
-  // Animated Refs (mutated purely in useFrame from simClock.time — Guardrail #8)
+  // Animation refs (mutated purely in useFrame per Guardrail #8)
   const infeedStreamRefs = useRef<Array<THREE.Group | null>>([]);
   const collationSlotRefs = useRef<Array<THREE.Group | null>>([]);
   const movingPackBatchRef = useRef<THREE.Group | null>(null);
   const gantryCarriageRef = useRef<THREE.Group | null>(null);
   const gantryZHeadRef = useRef<THREE.Group | null>(null);
+  const gantryRodRef = useRef<THREE.Mesh | null>(null);
   const sidePusherHeadRef = useRef<THREE.Group | null>(null);
   const erectorArmRef = useRef<THREE.Group | null>(null);
 
-  // Active RSC carton at loading station + 4 hinged flaps
   const activeCartonGroupRef = useRef<THREE.Group | null>(null);
   const cartonLoadedPacksRef = useRef<THREE.Group | null>(null);
-  const flapMinorLeadRef = useRef<THREE.Group | null>(null);
-  const flapMinorTrailRef = useRef<THREE.Group | null>(null);
-  const flapMajorFrontRef = useRef<THREE.Group | null>(null);
-  const flapMajorBackRef = useRef<THREE.Group | null>(null);
 
-  // Discharging sealed cases
+  // Top-Load flaps (4 top flaps)
+  const topFlapMinorLeadRef = useRef<THREE.Group | null>(null);
+  const topFlapMinorTrailRef = useRef<THREE.Group | null>(null);
+  const topFlapMajorFrontRef = useRef<THREE.Group | null>(null);
+  const topFlapMajorBackRef = useRef<THREE.Group | null>(null);
+
+  // Side-Load flaps (4 side flaps around the -Z open mouth!)
+  const sideFlapMinorLeadRef = useRef<THREE.Group | null>(null);
+  const sideFlapMinorTrailRef = useRef<THREE.Group | null>(null);
+  const sideFlapMajorTopRef = useRef<THREE.Group | null>(null);
+  const sideFlapMajorBotRef = useRef<THREE.Group | null>(null);
+
   const dischargeCaseRefs = useRef<Array<THREE.Group | null>>([]);
 
   const geoms = useMemo(() => {
-    const minorFlapLen = Math.min(caseL * 0.45, caseW * 0.48);
-    const majorFlapLen = caseW * 0.5;
+    const topMinorLen = Math.min(caseL * 0.46, caseW * 0.48);
+    const topMajorLen = caseW * 0.5;
+    const sideMinorLen = Math.min(caseL * 0.46, caseH * 0.48);
+    const sideMajorLen = caseH * 0.5;
+
+    const funnelLenZ = Math.max(0.08, (zCaseLine - caseW * 0.5) - (zInfeed + arrayW * 0.5) + 0.04);
 
     return {
-      // 1. Portal Frame & Cabinet
-      portalPost: new THREE.BoxGeometry(0.085, 2.02, 0.085),
-      portalBeamX: new THREE.BoxGeometry(3.65, 0.095, 0.085),
-      portalBeamZ: new THREE.BoxGeometry(0.085, 0.095, 1.24),
-      controlCabinet: new THREE.BoxGeometry(1.18, 1.36, 0.34),
-      footDisc: new THREE.CylinderGeometry(0.068, 0.075, 0.025, 16),
+      // 1. Welded Portal Frame & External Rear Cabinet (z = -0.84, ZERO post clash!)
+      portalPost: new THREE.BoxGeometry(0.085, 2.04, 0.085),
+      portalBeamX: new THREE.BoxGeometry(3.65, 0.09, 0.085),
+      portalBeamZ: new THREE.BoxGeometry(0.085, 0.09, 1.32),
+      controlCabinet: new THREE.BoxGeometry(1.16, 1.34, 0.34),
+      cabinetPlinth: new THREE.BoxGeometry(1.1, 0.11, 0.28),
+      footDisc: new THREE.CylinderGeometry(0.068, 0.075, 0.024, 16),
+      convLeg: new THREE.CylinderGeometry(0.026, 0.026, CASE_PACKER_DECK_M - 0.088, 14),
 
       // 2. Pack Infeed & Collation Station
-      infeedConveyor: new THREE.BoxGeometry(1.52, 0.075, Math.max(0.32, arrayW + 0.14)),
-      collationPlate: new THREE.BoxGeometry(arrayL + 0.14, 0.035, arrayW + 0.14),
+      infeedConveyor: new THREE.BoxGeometry(1.52, 0.072, Math.max(0.28, arrayW + 0.12)),
+      collationPlate: new THREE.BoxGeometry(arrayL + 0.12, 0.032, arrayW + 0.12),
       unitPack: new THREE.BoxGeometry(packL, packH, packW),
 
-      // 3. Blank Magazine & Rotary Vacuum Erector
-      magazineRack: new THREE.BoxGeometry(caseL + 0.24, 0.05, 0.52),
-      blankStack: new THREE.BoxGeometry(caseL + caseW, 0.14, caseH + caseW * 0.8),
-      erectorHub: new THREE.CylinderGeometry(0.035, 0.035, 0.22, 16),
-      erectorArm: new THREE.BoxGeometry(0.04, 0.32, 0.04),
+      // 3. Blank Magazine & Articulated Vacuum Erector
+      magazineRack: new THREE.BoxGeometry(caseL + 0.24, 0.045, 0.46),
+      magazineLeg: new THREE.CylinderGeometry(0.026, 0.026, 1.02, 14),
+      magazineCrossBar: new THREE.BoxGeometry(Math.max(0.32, caseL * 0.72), 0.036, 0.036),
+      blankStack: new THREE.BoxGeometry(caseL + caseW * 0.85, 0.14, Math.max(0.26, caseH + 0.12)),
+      erectorHub: new THREE.CylinderGeometry(0.032, 0.032, 0.2, 16),
+      erectorArm: new THREE.BoxGeometry(0.036, 0.3, 0.036),
 
-      // RSC Open Carton Panels (Bottom + 4 Side Walls + 4 Hinged Top/Side Flaps)
+      // RSC Panels
       cartonBottom: new THREE.BoxGeometry(caseL, wallT, caseW),
       cartonWallLong: new THREE.BoxGeometry(caseL, caseH, wallT),
       cartonWallShort: new THREE.BoxGeometry(wallT, caseH, caseW),
-      flapMinor: new THREE.BoxGeometry(minorFlapLen, wallT, caseW - 0.004),
-      flapMajor: new THREE.BoxGeometry(caseL - 0.004, wallT, majorFlapLen),
+      topFlapMinor: new THREE.BoxGeometry(topMinorLen, wallT, caseW - 0.004),
+      topFlapMajor: new THREE.BoxGeometry(caseL - 0.004, wallT, topMajorLen),
+      sideFlapMinor: new THREE.BoxGeometry(sideMinorLen, caseH - 0.004, wallT),
+      sideFlapMajor: new THREE.BoxGeometry(caseL - 0.004, sideMajorLen, wallT),
 
-      // 4A. Top-Load Overhead Gantry & Vacuum Pick Head
-      gantryRail: new THREE.BoxGeometry(1.85, 0.08, 0.1),
-      gantryCarriage: new THREE.BoxGeometry(0.24, 0.14, 0.42),
-      gantryMast: new THREE.BoxGeometry(0.07, 0.72, 0.07),
-      vacuumPlaten: new THREE.BoxGeometry(arrayL + 0.03, 0.036, arrayW + 0.03),
-      suctionCup: new THREE.CylinderGeometry(0.018, 0.026, 0.028, 12),
+      // 4A. Top-Load Gantry with Telescoping Vertical Z-Slide (never pokes above beam!)
+      gantryRail: new THREE.BoxGeometry(1.86, 0.075, 0.095),
+      gantryHanger: new THREE.BoxGeometry(0.065, 0.18, 0.085),
+      gantryCrossBeam: new THREE.BoxGeometry(0.065, 0.065, 1.24),
+      gantryCarriage: new THREE.BoxGeometry(0.24, 0.11, 0.38),
+      gantrySleeve: new THREE.BoxGeometry(0.09, 0.42, 0.09),
+      gantryChromeRod: new THREE.CylinderGeometry(0.024, 0.024, 1.0, 16),
+      vacuumPlaten: new THREE.BoxGeometry(arrayL + 0.03, 0.034, arrayW + 0.03),
+      suctionCup: new THREE.CylinderGeometry(0.016, 0.024, 0.026, 12),
 
-      // 4B. Side-Load Horizontal Servo Pusher & Funnel Horn
-      pusherBase: new THREE.BoxGeometry(arrayL + 0.24, 0.08, 0.62),
-      pusherPlate: new THREE.BoxGeometry(arrayL * 0.96, arrayH * 0.94, 0.025),
-      pusherRod: new THREE.CylinderGeometry(0.022, 0.022, 0.56, 14),
-      funnelHornRoof: new THREE.BoxGeometry(caseL + 0.03, 0.014, 0.16),
+      // 4B. Side-Load Horizontal Servo Pusher & 4-Sided Guiding Funnel Horn
+      pusherRailBase: new THREE.BoxGeometry(arrayL + 0.26, 0.065, 0.62),
+      pusherGuideRod: new THREE.CylinderGeometry(0.016, 0.016, 0.56, 12),
+      pusherPlate: new THREE.BoxGeometry(Math.max(0.14, arrayL * 0.96), Math.max(0.06, arrayH * 0.92), 0.024),
+      pusherPushRod: new THREE.CylinderGeometry(0.02, 0.02, 0.46, 14),
+      funnelTopBot: new THREE.BoxGeometry(caseL + 0.02, 0.01, funnelLenZ),
+      funnelSide: new THREE.BoxGeometry(0.01, caseH + 0.01, funnelLenZ),
 
-      // 5. Flap Tucker & Tape Sealer Bridge
-      taperArch: new THREE.BoxGeometry(0.42, caseH + 0.28, 0.07),
-      tapeHead: new THREE.BoxGeometry(0.32, 0.16, 0.12),
-      tapeRoll: new THREE.CylinderGeometry(0.075, 0.075, 0.05, 20),
+      // 5. Taper Arch & Sealer
+      taperArch: new THREE.BoxGeometry(0.38, caseH + 0.3, 0.065),
+      tapeHead: new THREE.BoxGeometry(0.32, 0.14, 0.12),
+      tapeRoll: new THREE.CylinderGeometry(0.075, 0.075, 0.048, 20),
 
-      // 6. Roller Case Discharge + Sealed Carton
-      dischargeFrame: new THREE.BoxGeometry(1.56, 0.075, Math.max(0.44, caseW + 0.18)),
-      rollerTube: new THREE.CylinderGeometry(0.024, 0.024, Math.max(0.4, caseW + 0.14), 14),
+      // 6. Discharge Roller Conveyor
+      dischargeFrame: new THREE.BoxGeometry(1.56, 0.072, Math.max(0.42, caseW + 0.16)),
+      rollerTube: new THREE.CylinderGeometry(0.023, 0.023, Math.max(0.38, caseW + 0.12), 14),
       sealedCartonBox: new THREE.BoxGeometry(caseL, caseH, caseW),
       sealingTapeStrip: new THREE.BoxGeometry(caseL + 0.01, 0.006, 0.052),
 
-      // 7. Safety Enclosure
-      safetyPanelFront: new THREE.BoxGeometry(2.72, 1.08, 0.024),
-      safetyPanelTop: new THREE.BoxGeometry(2.72, 0.024, 1.18),
+      // 7. Framed Safety Doors (flush to outer portal face z = ±0.64)
+      safetyPanelFront: new THREE.BoxGeometry(3.48, 1.06, 0.012),
+      safetyPanelTop: new THREE.BoxGeometry(3.48, 0.012, 1.24),
 
       // 8. HMI Pendant & Andon Tower
-      hmiArmTube: new THREE.CylinderGeometry(0.022, 0.022, 0.48, 14),
-      hmiBox: new THREE.BoxGeometry(0.36, 0.26, 0.045),
-      hmiGlass: new THREE.BoxGeometry(0.3, 0.19, 0.008),
-      andonPole: new THREE.CylinderGeometry(0.014, 0.014, 0.26, 12),
-      andonLamp: new THREE.CylinderGeometry(0.028, 0.028, 0.065, 16),
+      hmiArmTube: new THREE.CylinderGeometry(0.02, 0.02, 0.46, 14),
+      hmiBox: new THREE.BoxGeometry(0.36, 0.25, 0.042),
+      hmiScreenPlane: new THREE.PlaneGeometry(0.31, 0.2),
+      andonPole: new THREE.CylinderGeometry(0.012, 0.012, 0.26, 12),
+      andonSeg: new THREE.CylinderGeometry(0.026, 0.026, 0.046, 16),
 
-      minorFlapLen,
-      majorFlapLen,
+      topMinorLen,
+      topMajorLen,
+      sideMinorLen,
+      sideMajorLen,
     };
-  }, [packL, packW, packH, arrayL, arrayW, arrayH, caseL, caseW, caseH]);
+  }, [packL, packW, packH, arrayL, arrayW, arrayH, caseL, caseW, caseH, zInfeed, zCaseLine]);
 
   useEffect(() => {
     return () => {
@@ -180,19 +228,13 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
     };
   }, [geoms]);
 
-  // Station coordinates along flow axis u (world x = u * flowSign)
-  const uCollation = -0.62;
-  const uLoadCase = 0.18;
-  const zInfeed = params.loadStyle === 'sideLoad' ? -0.22 : 0.0;
-  const zCaseLine = params.loadStyle === 'sideLoad' ? 0.18 : 0.0;
-
   useFrame(() => {
     const tSec = simClock.time;
     const casesPerSec = derived.effectiveCasesPerMin / 60;
     const caseCycles = tSec * casesPerSec;
     const frac = ((caseCycles % 1) + 1) % 1;
 
-    // 1. Incoming single-file pack stream on infeed belt
+    // 1. Incoming single-file packs
     const packCycles = tSec * (derived.effectivePacksPerMin / 60);
     const packFrac = ((packCycles % 1) + 1) % 1;
     const streamPitch = packL + 0.06;
@@ -207,7 +249,7 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
       }
     }
 
-    // 2. Dynamic C x R x L Collation Pocket accumulation (0.00 -> 0.32)
+    // 2. Dynamic C x R x L collation accumulation
     const totalSlots = packMatrixOffsets.length;
     const fillRatio = frac < 0.32 ? frac / 0.32 : frac < 0.35 ? 1 : 0;
     for (let idx = 0; idx < collationSlotRefs.current.length; idx++) {
@@ -217,157 +259,137 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
         slot.visible = false;
         continue;
       }
-      const threshold = (idx + 0.3) / totalSlots;
-      slot.visible = fillRatio >= threshold;
+      slot.visible = fillRatio >= (idx + 0.3) / totalSlots;
     }
 
-    // 3. Rotary Vacuum Blank Erector Arm oscillation
+    // 3. Vacuum erector arm gentle stroke
     if (erectorArmRef.current) {
-      const swing = Math.sin(frac * Math.PI * 2) * 0.45;
-      erectorArmRef.current.rotation.x = 0.35 + swing;
+      const dir = isSideLoad ? -1 : 1;
+      erectorArmRef.current.rotation.x = dir * (0.28 + Math.sin(frac * Math.PI * 2) * 0.35);
     }
 
-    // 4. Loading Actuator + Moving C x R x L Pack Batch + Flap Folding Timing
     const batch = movingPackBatchRef.current;
     const loadedPacks = cartonLoadedPacksRef.current;
     const activeCarton = activeCartonGroupRef.current;
 
-    if (params.loadStyle === 'topLoad') {
-      // Top-Load 2-Axis Gantry Trajectory:
-      // [0.00..0.32]: Wait/hover above collation & descend to pick
-      // [0.32..0.46]: Lift + traverse horizontally to case station (uCollation -> uLoadCase)
-      // [0.46..0.58]: Lower batch vertically into open RSC carton
-      // [0.58..0.76]: Release & retract gantry upward + return to uCollation
-      // [0.64..0.90]: RSC minor then major top flaps fold closed!
-      // [0.90..1.00]: Sealed case advances onto discharge conveyor
+    if (!isSideLoad) {
+      // TOP-LOAD 2-Axis Gantry with Telescoping Z-Rod (clears open top flaps!)
+      const hoverY = Math.min(0.68, Math.max(0.42, caseH + 0.28));
+      const railY = 1.88;
       let gantryU = uCollation;
-      let liftY = 0.38;
+      let batchCenterY = CASE_PACKER_DECK_M + hoverY;
       let carryingBatch = false;
 
       if (frac < 0.24) {
         gantryU = uCollation;
-        liftY = 0.36;
+        batchCenterY = CASE_PACKER_DECK_M + hoverY;
       } else if (frac < 0.32) {
         const s = smoothStep01((frac - 0.24) / 0.08);
         gantryU = uCollation;
-        liftY = 0.36 * (1 - s) + (arrayH + 0.02) * s;
+        batchCenterY = CASE_PACKER_DECK_M + hoverY * (1 - s) + (arrayH * 0.5 + 0.02) * s;
       } else if (frac < 0.48) {
         const s = smoothStep01((frac - 0.32) / 0.16);
         gantryU = uCollation + (uLoadCase - uCollation) * s;
-        liftY = arrayH + 0.02 + Math.sin(s * Math.PI) * 0.34 + caseH * s * 0.35;
+        batchCenterY = CASE_PACKER_DECK_M + (arrayH * 0.5 + 0.02) * (1 - s) + hoverY * s;
         carryingBatch = true;
       } else if (frac < 0.58) {
         const s = smoothStep01((frac - 0.48) / 0.1);
         gantryU = uLoadCase;
-        liftY = (caseH + 0.22) * (1 - s) + (arrayH * 0.5 + 0.02) * s;
+        batchCenterY = CASE_PACKER_DECK_M + hoverY * (1 - s) + (arrayH * 0.5 + wallT + 0.008) * s;
         carryingBatch = true;
       } else if (frac < 0.76) {
         const s = smoothStep01((frac - 0.58) / 0.18);
         gantryU = uLoadCase + (uCollation - uLoadCase) * s;
-        liftY = (arrayH * 0.5 + 0.04) * (1 - s) + 0.36 * s + Math.sin(s * Math.PI) * 0.25;
+        batchCenterY = CASE_PACKER_DECK_M + (arrayH * 0.5 + wallT + 0.04) * (1 - s) + hoverY * s;
       } else {
         gantryU = uCollation;
-        liftY = 0.36;
+        batchCenterY = CASE_PACKER_DECK_M + hoverY;
       }
 
-      if (gantryCarriageRef.current) {
-        gantryCarriageRef.current.position.x = gantryU * flowSign;
-      }
-      if (gantryZHeadRef.current) {
-        gantryZHeadRef.current.position.y = CASE_PACKER_DECK_M + liftY + arrayH * 0.5 + 0.025;
+      const platenY = batchCenterY + arrayH * 0.5 + 0.022;
+      if (gantryCarriageRef.current) gantryCarriageRef.current.position.x = gantryU * flowSign;
+      if (gantryZHeadRef.current) gantryZHeadRef.current.position.y = platenY;
+      if (gantryRodRef.current) {
+        const rodLen = Math.max(0.08, railY - 0.05 - platenY);
+        gantryRodRef.current.position.y = (railY - 0.05 + platenY) * 0.5;
+        gantryRodRef.current.scale.set(1, rodLen, 1);
       }
 
       if (batch) {
         batch.visible = carryingBatch;
-        if (carryingBatch) {
-          batch.position.set(gantryU * flowSign, CASE_PACKER_DECK_M + liftY, zCaseLine);
-        }
+        if (carryingBatch) batch.position.set(gantryU * flowSign, batchCenterY, zCaseLine);
       }
+      if (loadedPacks) loadedPacks.visible = frac >= 0.58;
+
+      // Top-Load 4 Top Flaps Fold Sequence
+      const minorFold = frac < 0.62 ? 0 : frac > 0.75 ? 1 : smoothStep01((frac - 0.62) / 0.13);
+      const majorFold = frac < 0.73 ? 0 : frac > 0.87 ? 1 : smoothStep01((frac - 0.73) / 0.14);
+      const flare = 1.9;
+      if (topFlapMinorLeadRef.current) topFlapMinorLeadRef.current.rotation.z = -(1 - minorFold) * flare * flowSign;
+      if (topFlapMinorTrailRef.current) topFlapMinorTrailRef.current.rotation.z = (1 - minorFold) * flare * flowSign;
+      if (topFlapMajorFrontRef.current) topFlapMajorFrontRef.current.rotation.x = (1 - majorFold) * flare;
+      if (topFlapMajorBackRef.current) topFlapMajorBackRef.current.rotation.x = -(1 - majorFold) * flare;
     } else {
-      // Side-Load Horizontal Servo Pusher Trajectory:
-      // [0.32..0.42]: Batch indexes to side-load staging pocket (uLoadCase, zInfeed)
-      // [0.42..0.60]: Pusher sweeps C x R x L block along +Z from zInfeed into side-open carton at zCaseLine
-      // [0.60..0.78]: Pusher retracts cleanly back along -Z
-      let pusherZ = zInfeed - arrayW * 0.5 - 0.08;
-      let carryingBatch = false;
+      // SIDE-LOAD Horizontal Servo Pusher through 4-Sided Funnel Horn into OPEN -Z Mouth!
+      const pusherHomeZ = zInfeed - arrayW * 0.5 - 0.06;
+      const pusherEndZ = zCaseLine - arrayW * 0.5 - 0.015;
+      let pusherZ = pusherHomeZ;
       let batchU = uCollation;
       let batchZ = zInfeed;
+      let carryingBatch = false;
 
       if (frac >= 0.32 && frac < 0.42) {
         const s = smoothStep01((frac - 0.32) / 0.1);
         batchU = uCollation + (uLoadCase - uCollation) * s;
         batchZ = zInfeed;
         carryingBatch = true;
-      } else if (frac >= 0.42 && frac < 0.6) {
-        const s = smoothStep01((frac - 0.42) / 0.18);
+      } else if (frac >= 0.42 && frac < 0.62) {
+        const s = smoothStep01((frac - 0.42) / 0.2);
         batchU = uLoadCase;
         batchZ = zInfeed + (zCaseLine - zInfeed) * s;
-        pusherZ = batchZ - arrayW * 0.5 - 0.02;
+        pusherZ = batchZ - arrayW * 0.5 - 0.015;
         carryingBatch = true;
-      } else if (frac >= 0.6 && frac < 0.78) {
-        const s = smoothStep01((frac - 0.6) / 0.18);
-        const endZ = zCaseLine - arrayW * 0.5 - 0.02;
-        const homeZ = zInfeed - arrayW * 0.5 - 0.08;
-        pusherZ = endZ + (homeZ - endZ) * s;
+      } else if (frac >= 0.62 && frac < 0.78) {
+        const s = smoothStep01((frac - 0.62) / 0.16);
+        pusherZ = pusherEndZ + (pusherHomeZ - pusherEndZ) * s;
       }
 
       if (sidePusherHeadRef.current) {
         sidePusherHeadRef.current.position.set(
           uLoadCase * flowSign,
-          CASE_PACKER_DECK_M + arrayH * 0.5 + 0.015,
+          CASE_PACKER_DECK_M + arrayH * 0.5 + wallT + 0.008,
           pusherZ,
         );
       }
-
       if (batch) {
         batch.visible = carryingBatch;
         if (carryingBatch) {
           batch.position.set(
             batchU * flowSign,
-            CASE_PACKER_DECK_M + arrayH * 0.5 + 0.014,
+            CASE_PACKER_DECK_M + arrayH * 0.5 + wallT + 0.008,
             batchZ,
           );
         }
       }
+      if (loadedPacks) loadedPacks.visible = frac >= 0.62;
+
+      // Side-Load 4 Side Flaps around -Z Open Mouth fold shut sequentially after pusher retracts!
+      const minorFold = frac < 0.65 ? 0 : frac > 0.76 ? 1 : smoothStep01((frac - 0.65) / 0.11);
+      const majorFold = frac < 0.74 ? 0 : frac > 0.87 ? 1 : smoothStep01((frac - 0.74) / 0.13);
+      const flare = 1.65;
+      if (sideFlapMinorLeadRef.current) sideFlapMinorLeadRef.current.rotation.y = (1 - minorFold) * flare * flowSign;
+      if (sideFlapMinorTrailRef.current) sideFlapMinorTrailRef.current.rotation.y = -(1 - minorFold) * flare * flowSign;
+      if (sideFlapMajorTopRef.current) sideFlapMajorTopRef.current.rotation.x = -(1 - majorFold) * flare;
+      if (sideFlapMajorBotRef.current) sideFlapMajorBotRef.current.rotation.x = (1 - majorFold) * flare;
     }
 
-    // Carton internal loaded packs visibility (after drop/push completes at 0.58)
-    if (loadedPacks) {
-      loadedPacks.visible = frac >= 0.58;
-    }
-
-    // RSC 4-Flap Folding Sequence:
-    // Before 0.62: open outward (+2.05 rad flare)
-    // [0.62..0.76]: Minor flaps fold down to 0 rad
-    // [0.72..0.88]: Major flaps fold down to 0 rad over minor flaps
-    const minorFold = frac < 0.62 ? 0 : frac > 0.76 ? 1 : smoothStep01((frac - 0.62) / 0.14);
-    const majorFold = frac < 0.72 ? 0 : frac > 0.88 ? 1 : smoothStep01((frac - 0.72) / 0.16);
-    const openFlareRad = 1.95;
-
-    if (flapMinorLeadRef.current) {
-      flapMinorLeadRef.current.rotation.z = -(1 - minorFold) * openFlareRad * flowSign;
-    }
-    if (flapMinorTrailRef.current) {
-      flapMinorTrailRef.current.rotation.z = (1 - minorFold) * openFlareRad * flowSign;
-    }
-    if (flapMajorFrontRef.current) {
-      flapMajorFrontRef.current.rotation.x = (1 - majorFold) * openFlareRad;
-    }
-    if (flapMajorBackRef.current) {
-      flapMajorBackRef.current.rotation.x = -(1 - majorFold) * openFlareRad;
-    }
-
-    // Active carton slides out from uLoadCase onto taper/discharge during [0.88..1.00]
+    // Active carton slides out along discharge rollers
     if (activeCarton) {
       const exitShift = frac > 0.88 ? smoothStep01((frac - 0.88) / 0.12) * (caseL + 0.24) : 0;
-      activeCarton.position.set(
-        (uLoadCase + exitShift) * flowSign,
-        CASE_PACKER_DECK_M + 0.004,
-        zCaseLine,
-      );
+      activeCarton.position.set((uLoadCase + exitShift) * flowSign, CASE_PACKER_DECK_M + 0.004, zCaseLine);
     }
 
-    // 5. Discharging sealed cases rolling toward outlet port (+2.20 * flowSign)
+    // Discharging sealed cases
     const casePitch = Math.max(0.46, caseL + 0.24);
     for (let i = 0; i < 4; i++) {
       const dCase = dischargeCaseRefs.current[i];
@@ -394,33 +416,49 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
 
   return (
     <group name="CasePackerAssembly">
-      {/* ① Heavy Tubular Portal Frame & Motion Cabinet */}
+      {/* ① Welded Portal Frame & External Motion Control Cabinet */}
       <group position={getOffset('portal-frame')}>
-        {[-1.78, 0.0, 1.78].map((u, i) =>
-          [-0.58, 0.58].map((z, j) => (
-            <group key={`${i}-${j}`} position={[u * flowSign, 0, z]}>
-              <TechnicalMesh
-                geometry={geoms.portalPost}
-                color={CAD_PALETTE.frameSteel}
-                position={[0, 1.02, 0]}
-                selected={selectedSpecId === 'portal-frame'}
-                onSelect={selectHandler('portal-frame')}
-              />
-              <TechnicalMesh
-                geometry={geoms.footDisc}
-                color={CAD_PALETTE.frameBaseDark}
-                position={[0, 0.0125, 0]}
-                edgeThreshold={EDGE_THRESHOLD.CURVED}
-              />
-            </group>
-          )),
-        )}
-        {[-0.58, 0.58].map((z, idx) => (
+        {/* Rear frame keeps 3 posts; front (+Z) keeps 2 end posts for unobstructed loading bay & zero magazine clash */}
+        {[-1.78, 0.0, 1.78].map((u, i) => (
+          <group key={`rear-${i}`} position={[u * flowSign, 0, -0.62]}>
+            <TechnicalMesh
+              geometry={geoms.portalPost}
+              color={CAD_PALETTE.frameSteel}
+              position={[0, 1.044, 0]}
+              selected={selectedSpecId === 'portal-frame'}
+              onSelect={selectHandler('portal-frame')}
+            />
+            <TechnicalMesh
+              geometry={geoms.footDisc}
+              color={CAD_PALETTE.frameBaseDark}
+              position={[0, 0.012, 0]}
+              edgeThreshold={EDGE_THRESHOLD.CURVED}
+            />
+          </group>
+        ))}
+        {[-1.78, 1.78].map((u, i) => (
+          <group key={`front-${i}`} position={[u * flowSign, 0, 0.62]}>
+            <TechnicalMesh
+              geometry={geoms.portalPost}
+              color={CAD_PALETTE.frameSteel}
+              position={[0, 1.044, 0]}
+              selected={selectedSpecId === 'portal-frame'}
+              onSelect={selectHandler('portal-frame')}
+            />
+            <TechnicalMesh
+              geometry={geoms.footDisc}
+              color={CAD_PALETTE.frameBaseDark}
+              position={[0, 0.012, 0]}
+              edgeThreshold={EDGE_THRESHOLD.CURVED}
+            />
+          </group>
+        ))}
+        {[-0.62, 0.62].map((z, idx) => (
           <TechnicalMesh
             key={idx}
             geometry={geoms.portalBeamX}
             color={CAD_PALETTE.frameSteel}
-            position={[0, 1.98, z]}
+            position={[0, 2.06, z]}
             selected={selectedSpecId === 'portal-frame'}
             onSelect={selectHandler('portal-frame')}
           />
@@ -430,49 +468,72 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
             key={idx}
             geometry={geoms.portalBeamZ}
             color={CAD_PALETTE.frameSteel}
-            position={[u * flowSign, 1.98, 0]}
-            selected={selectedSpecId === 'portal-frame'}
-            onSelect={selectHandler('portal-frame')}
+            position={[u * flowSign, 2.06, 0]}
           />
         ))}
 
-        {/* Rear Motion Control Cabinet */}
+        {/* External Rear Cabinet seated on plinth reaching y = 0 (zero intersection with portal posts!) */}
         <TechnicalMesh
           geometry={geoms.controlCabinet}
           color={CAD_PALETTE.frameSteel}
-          position={[-0.95 * flowSign, 0.78, -0.52]}
+          position={[-1.25 * flowSign, 0.78, -0.84]}
           selected={selectedSpecId === 'portal-frame'}
           onSelect={selectHandler('portal-frame')}
+        />
+        <TechnicalMesh
+          geometry={geoms.cabinetPlinth}
+          color={CAD_PALETTE.frameBaseDark}
+          position={[-1.25 * flowSign, 0.055, -0.84]}
         />
 
         <SpecPin3D
           spec={SPEC_MAP['portal-frame']}
           lang={lang}
-          position={[-0.95 * flowSign, 1.56, -0.52]}
+          position={[-1.25 * flowSign, 1.56, -0.84]}
           selected={selectedSpecId === 'portal-frame'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ② Pack Infeed & C×R×L Dynamic Collation Pocket */}
+      {/* ② Smart Belt Infeed & C×R×L Collation Pocket */}
       <group position={getOffset('collation-infeed')}>
         <TechnicalMesh
           geometry={geoms.infeedConveyor}
           color={CAD_PALETTE.beltSlateBlue}
-          position={[-1.4 * flowSign, CASE_PACKER_DECK_M - 0.038, zInfeed]}
+          position={[-1.4 * flowSign, CASE_PACKER_DECK_M - 0.036, zInfeed]}
           selected={selectedSpecId === 'collation-infeed'}
           onSelect={selectHandler('collation-infeed')}
         />
+        {[-1.96, -1.04].map((u, i) =>
+          [-1, 1].map((side, j) => (
+            <group
+              key={`in-leg-${i}-${j}`}
+              position={[u * flowSign, 0, zInfeed + side * Math.max(0.11, arrayW * 0.5 + 0.03)]}
+            >
+              <TechnicalMesh
+                geometry={geoms.convLeg}
+                color={CAD_PALETTE.stainlessPolished}
+                position={[0, (CASE_PACKER_DECK_M - 0.088) * 0.5 + 0.024, 0]}
+                edgeThreshold={EDGE_THRESHOLD.CURVED}
+              />
+              <TechnicalMesh
+                geometry={geoms.footDisc}
+                color={CAD_PALETTE.frameBaseDark}
+                position={[0, 0.012, 0]}
+                edgeThreshold={EDGE_THRESHOLD.CURVED}
+              />
+            </group>
+          )),
+        )}
         <TechnicalMesh
           geometry={geoms.collationPlate}
           color={CAD_PALETTE.stainlessPolished}
-          position={[uCollation * flowSign, CASE_PACKER_DECK_M - 0.016, zInfeed]}
+          position={[uCollation * flowSign, CASE_PACKER_DECK_M - 0.015, zInfeed]}
           selected={selectedSpecId === 'collation-infeed'}
           onSelect={selectHandler('collation-infeed')}
         />
 
-        {/* Incoming Single-File Packs */}
         {Array.from({ length: 8 }).map((_, idx) => (
           <group
             key={`stream-${idx}`}
@@ -480,22 +541,11 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
               infeedStreamRefs.current[idx] = el;
             }}
           >
-            <TechnicalMesh
-              geometry={geoms.unitPack}
-              color={CAD_PALETTE.productPack}
-              onSelect={selectHandler('collation-infeed')}
-            />
+            <TechnicalMesh geometry={geoms.unitPack} color={CAD_PALETTE.productPack} />
           </group>
         ))}
 
-        {/* Dynamic C x R x L Accumulating Matrix */}
-        <group
-          position={[
-            uCollation * flowSign,
-            CASE_PACKER_DECK_M + arrayH * 0.5 + 0.008,
-            zInfeed,
-          ]}
-        >
+        <group position={[uCollation * flowSign, CASE_PACKER_DECK_M + arrayH * 0.5 + 0.008, zInfeed]}>
           {packMatrixOffsets.map((pos, idx) => (
             <group
               key={`slot-${idx}`}
@@ -513,11 +563,7 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
           ))}
         </group>
 
-        <FlowArrow3D
-          position={[-1.55 * flowSign, CASE_PACKER_DECK_M + 0.16, zInfeed]}
-          flowSign={flowSign}
-          color="#0284C7"
-        />
+        <FlowArrow3D position={[-1.55 * flowSign, CASE_PACKER_DECK_M + 0.16, zInfeed]} flowSign={flowSign} color="#0284C7" />
 
         <SpecPin3D
           spec={SPEC_MAP['collation-infeed']}
@@ -529,47 +575,63 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
         />
       </group>
 
-      {/* ③ Inclined RSC Blank Magazine, Rotary Vacuum Erector & Active Folding Carton */}
+      {/* ③ Blank Magazine, Articulated Erector & Active RSC Carton (True Top-Open vs Side-Open!) */}
       <group position={getOffset('blank-magazine')}>
         <TechnicalMesh
           geometry={geoms.magazineRack}
           color={CAD_PALETTE.stainlessPolished}
-          position={[uLoadCase * flowSign, 1.08, -0.44]}
-          rotation={[0.35, 0, 0]}
+          position={[uLoadCase * flowSign, 1.06, magZ]}
+          rotation={[isSideLoad ? -0.32 : 0.32, 0, 0]}
           selected={selectedSpecId === 'blank-magazine'}
           onSelect={selectHandler('blank-magazine')}
+        />
+        {/* Dual tubular support legs + leveling feet reaching y = 0.000 under tilted magazine rack */}
+        {[-1, 1].map((side) => (
+          <group
+            key={`mag-leg-${side}`}
+            position={[(uLoadCase + side * Math.max(0.16, caseL * 0.36)) * flowSign, 0, magZ]}
+          >
+            <TechnicalMesh
+              geometry={geoms.magazineLeg}
+              color={CAD_PALETTE.stainlessPolished}
+              position={[0, 0.534, 0]}
+              edgeThreshold={EDGE_THRESHOLD.CURVED}
+            />
+            <TechnicalMesh
+              geometry={geoms.footDisc}
+              color={CAD_PALETTE.frameBaseDark}
+              position={[0, 0.012, 0]}
+              edgeThreshold={EDGE_THRESHOLD.CURVED}
+            />
+          </group>
+        ))}
+        <TechnicalMesh
+          geometry={geoms.magazineCrossBar}
+          color={CAD_PALETTE.stainlessPolished}
+          position={[uLoadCase * flowSign, 0.34, magZ]}
         />
         <TechnicalMesh
           geometry={geoms.blankStack}
           color={CAD_PALETTE.cartonKraft}
-          position={[uLoadCase * flowSign, 1.18, -0.46]}
-          rotation={[0.35, 0, 0]}
-          selected={selectedSpecId === 'blank-magazine'}
-          onSelect={selectHandler('blank-magazine')}
+          position={[uLoadCase * flowSign, 1.15, magZ]}
+          rotation={[isSideLoad ? -0.32 : 0.32, 0, 0]}
         />
-        <group
-          ref={erectorArmRef}
-          position={[uLoadCase * flowSign, 0.98, -0.22]}
-        >
+        <group ref={erectorArmRef} position={[uLoadCase * flowSign, 0.96, isSideLoad ? 0.56 : -0.46]}>
           <TechnicalMesh
             geometry={geoms.erectorHub}
             color={CAD_PALETTE.hmiSlate}
             rotation={[0, 0, Math.PI / 2]}
             edgeThreshold={EDGE_THRESHOLD.CURVED}
           />
-          <TechnicalMesh
-            geometry={geoms.erectorArm}
-            color={CAD_PALETTE.copperHeat}
-            position={[0, 0.14, 0]}
-          />
+          <TechnicalMesh geometry={geoms.erectorArm} color={CAD_PALETTE.copperHeat} position={[0, 0.14, 0]} />
         </group>
 
-        {/* Active Erected RSC Carton with 4 Animated Hinged Flaps */}
+        {/* Active RSC Carton */}
         <group
           ref={activeCartonGroupRef}
           position={[uLoadCase * flowSign, CASE_PACKER_DECK_M + 0.004, zCaseLine]}
         >
-          {/* Bottom Panel */}
+          {/* Common Bottom, Left, Right walls */}
           <TechnicalMesh
             geometry={geoms.cartonBottom}
             color={CAD_PALETTE.cartonKraft}
@@ -578,19 +640,6 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
             renderOrder={RENDER_ORDER.PACKAGING_CARTON}
             onSelect={selectHandler('blank-magazine')}
           />
-          {/* Front & Back Long Walls */}
-          {[-1, 1].map((s) => (
-            <TechnicalMesh
-              key={`lw-${s}`}
-              geometry={geoms.cartonWallLong}
-              color={CAD_PALETTE.cartonKraft}
-              position={[0, caseH * 0.5, s * (caseW * 0.5 - wallT * 0.5)]}
-              opacity={caseAlpha}
-              renderOrder={RENDER_ORDER.PACKAGING_CARTON}
-              onSelect={selectHandler('blank-magazine')}
-            />
-          ))}
-          {/* Left & Right Short Walls */}
           {[-1, 1].map((s) => (
             <TechnicalMesh
               key={`sw-${s}`}
@@ -603,52 +652,114 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
             />
           ))}
 
-          {/* 4 Animated Hinged Top Flaps (Minor Lead/Trail + Major Front/Back) */}
-          <group
-            ref={flapMinorLeadRef}
-            position={[(caseL * 0.5) * flowSign, caseH, 0]}
-          >
-            <TechnicalMesh
-              geometry={geoms.flapMinor}
-              color={CAD_PALETTE.cartonKraftLight}
-              position={[(-geoms.minorFlapLen * 0.5) * flowSign, 0, 0]}
-              opacity={caseAlpha}
-              renderOrder={RENDER_ORDER.PACKAGING_CARTON}
-            />
-          </group>
-          <group
-            ref={flapMinorTrailRef}
-            position={[(-caseL * 0.5) * flowSign, caseH, 0]}
-          >
-            <TechnicalMesh
-              geometry={geoms.flapMinor}
-              color={CAD_PALETTE.cartonKraftLight}
-              position={[(geoms.minorFlapLen * 0.5) * flowSign, 0, 0]}
-              opacity={caseAlpha}
-              renderOrder={RENDER_ORDER.PACKAGING_CARTON}
-            />
-          </group>
-          <group ref={flapMajorFrontRef} position={[0, caseH, caseW * 0.5]}>
-            <TechnicalMesh
-              geometry={geoms.flapMajor}
-              color={CAD_PALETTE.cartonKraftLight}
-              position={[0, 0.003, -geoms.majorFlapLen * 0.5]}
-              opacity={caseAlpha}
-              renderOrder={RENDER_ORDER.PACKAGING_CARTON}
-            />
-          </group>
-          <group ref={flapMajorBackRef} position={[0, caseH, -caseW * 0.5]}>
-            <TechnicalMesh
-              geometry={geoms.flapMajor}
-              color={CAD_PALETTE.cartonKraftLight}
-              position={[0, 0.003, geoms.majorFlapLen * 0.5]}
-              opacity={caseAlpha}
-              renderOrder={RENDER_ORDER.PACKAGING_CARTON}
-            />
-          </group>
+          {!isSideLoad ? (
+            <>
+              {/* TOP-LOAD: solid front/back walls + 4 top flaps around +Y mouth */}
+              {[-1, 1].map((s) => (
+                <TechnicalMesh
+                  key={`lw-${s}`}
+                  geometry={geoms.cartonWallLong}
+                  color={CAD_PALETTE.cartonKraft}
+                  position={[0, caseH * 0.5, s * (caseW * 0.5 - wallT * 0.5)]}
+                  opacity={caseAlpha}
+                  renderOrder={RENDER_ORDER.PACKAGING_CARTON}
+                />
+              ))}
+              <group ref={topFlapMinorLeadRef} position={[caseL * 0.5 * flowSign, caseH, 0]}>
+                <TechnicalMesh
+                  geometry={geoms.topFlapMinor}
+                  color={CAD_PALETTE.cartonKraftLight}
+                  position={[-geoms.topMinorLen * 0.5 * flowSign, 0, 0]}
+                  opacity={caseAlpha}
+                  renderOrder={RENDER_ORDER.PACKAGING_CARTON}
+                />
+              </group>
+              <group ref={topFlapMinorTrailRef} position={[-caseL * 0.5 * flowSign, caseH, 0]}>
+                <TechnicalMesh
+                  geometry={geoms.topFlapMinor}
+                  color={CAD_PALETTE.cartonKraftLight}
+                  position={[geoms.topMinorLen * 0.5 * flowSign, 0, 0]}
+                  opacity={caseAlpha}
+                  renderOrder={RENDER_ORDER.PACKAGING_CARTON}
+                />
+              </group>
+              <group ref={topFlapMajorFrontRef} position={[0, caseH, caseW * 0.5]}>
+                <TechnicalMesh
+                  geometry={geoms.topFlapMajor}
+                  color={CAD_PALETTE.cartonKraftLight}
+                  position={[0, 0.003, -geoms.topMajorLen * 0.5]}
+                  opacity={caseAlpha}
+                  renderOrder={RENDER_ORDER.PACKAGING_CARTON}
+                />
+              </group>
+              <group ref={topFlapMajorBackRef} position={[0, caseH, -caseW * 0.5]}>
+                <TechnicalMesh
+                  geometry={geoms.topFlapMajor}
+                  color={CAD_PALETTE.cartonKraftLight}
+                  position={[0, 0.003, geoms.topMajorLen * 0.5]}
+                  opacity={caseAlpha}
+                  renderOrder={RENDER_ORDER.PACKAGING_CARTON}
+                />
+              </group>
+            </>
+          ) : (
+            <>
+              {/* SIDE-LOAD: solid TOP + solid +Z back wall, WIDE OPEN -Z mouth facing pusher + 4 hinged side flaps! */}
+              <TechnicalMesh
+                geometry={geoms.cartonBottom}
+                color={CAD_PALETTE.cartonKraft}
+                position={[0, caseH - wallT * 0.5, 0]}
+                opacity={caseAlpha}
+                renderOrder={RENDER_ORDER.PACKAGING_CARTON}
+              />
+              <TechnicalMesh
+                geometry={geoms.cartonWallLong}
+                color={CAD_PALETTE.cartonKraft}
+                position={[0, caseH * 0.5, caseW * 0.5 - wallT * 0.5]}
+                opacity={caseAlpha}
+                renderOrder={RENDER_ORDER.PACKAGING_CARTON}
+              />
+              {/* 4 Flaps hinged around -Z mouth edges */}
+              <group ref={sideFlapMinorLeadRef} position={[caseL * 0.5 * flowSign, caseH * 0.5, -caseW * 0.5]}>
+                <TechnicalMesh
+                  geometry={geoms.sideFlapMinor}
+                  color={CAD_PALETTE.cartonKraftLight}
+                  position={[-geoms.sideMinorLen * 0.5 * flowSign, 0, 0]}
+                  opacity={caseAlpha}
+                  renderOrder={RENDER_ORDER.PACKAGING_CARTON}
+                />
+              </group>
+              <group ref={sideFlapMinorTrailRef} position={[-caseL * 0.5 * flowSign, caseH * 0.5, -caseW * 0.5]}>
+                <TechnicalMesh
+                  geometry={geoms.sideFlapMinor}
+                  color={CAD_PALETTE.cartonKraftLight}
+                  position={[geoms.sideMinorLen * 0.5 * flowSign, 0, 0]}
+                  opacity={caseAlpha}
+                  renderOrder={RENDER_ORDER.PACKAGING_CARTON}
+                />
+              </group>
+              <group ref={sideFlapMajorTopRef} position={[0, caseH, -caseW * 0.5]}>
+                <TechnicalMesh
+                  geometry={geoms.sideFlapMajor}
+                  color={CAD_PALETTE.cartonKraftLight}
+                  position={[0, -geoms.sideMajorLen * 0.5, -0.002]}
+                  opacity={caseAlpha}
+                  renderOrder={RENDER_ORDER.PACKAGING_CARTON}
+                />
+              </group>
+              <group ref={sideFlapMajorBotRef} position={[0, 0, -caseW * 0.5]}>
+                <TechnicalMesh
+                  geometry={geoms.sideFlapMajor}
+                  color={CAD_PALETTE.cartonKraftLight}
+                  position={[0, geoms.sideMajorLen * 0.5, -0.002]}
+                  opacity={caseAlpha}
+                  renderOrder={RENDER_ORDER.PACKAGING_CARTON}
+                />
+              </group>
+            </>
+          )}
 
-          {/* Loaded C x R x L Packs seated inside Active Carton */}
-          <group ref={cartonLoadedPacksRef} position={[0, arrayH * 0.5 + wallT + 0.002, 0]}>
+          <group ref={cartonLoadedPacksRef} position={[0, arrayH * 0.5 + wallT + 0.004, 0]}>
             {packMatrixOffsets.map((pos, idx) => (
               <TechnicalMesh
                 key={`in-carton-${idx}`}
@@ -663,16 +774,15 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
         <SpecPin3D
           spec={SPEC_MAP['blank-magazine']}
           lang={lang}
-          position={[uLoadCase * flowSign, 1.38, -0.46]}
+          position={[uLoadCase * flowSign, 1.35, magZ]}
           selected={selectedSpecId === 'blank-magazine'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ④ Configurable Loading Actuator: Top-Load Vacuum Gantry OR Side-Load Servo Pusher */}
+      {/* ④ Configurable Loader: Telescoping Top-Load Gantry OR Side-Load Funnel Pusher */}
       <group position={getOffset('loading-actuator')}>
-        {/* Moving C x R x L Pack Batch in Transit */}
         <group ref={movingPackBatchRef}>
           {packMatrixOffsets.map((pos, idx) => (
             <TechnicalMesh
@@ -685,33 +795,52 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
           ))}
         </group>
 
-        {params.loadStyle === 'topLoad' ? (
+        {!isSideLoad ? (
           <>
             <TechnicalMesh
               geometry={geoms.gantryRail}
               color={CAD_PALETTE.stainlessPolished}
-              position={[(-0.22) * flowSign, 1.78, 0]}
+              position={[-0.22 * flowSign, 1.88, 0]}
               selected={selectedSpecId === 'loading-actuator'}
               onSelect={selectHandler('loading-actuator')}
             />
+            {[-1.06, 0.62].map((u, idx) => (
+              <React.Fragment key={`gantry-mount-${idx}`}>
+                <TechnicalMesh
+                  geometry={geoms.gantryHanger}
+                  color={CAD_PALETTE.frameBaseDark}
+                  position={[u * flowSign, 1.97, 0]}
+                />
+                <TechnicalMesh
+                  geometry={geoms.gantryCrossBeam}
+                  color={CAD_PALETTE.frameSteel}
+                  position={[u * flowSign, 2.06, 0]}
+                />
+              </React.Fragment>
+            ))}
             <group ref={gantryCarriageRef} position={[uCollation * flowSign, 0, 0]}>
               <TechnicalMesh
                 geometry={geoms.gantryCarriage}
                 color={CAD_PALETTE.copperHeat}
-                position={[0, 1.78, 0]}
+                position={[0, 1.88, 0]}
                 selected={selectedSpecId === 'loading-actuator'}
                 onSelect={selectHandler('loading-actuator')}
               />
-              <group
-                ref={gantryZHeadRef}
-                position={[0, CASE_PACKER_DECK_M + 0.45, 0]}
+              {/* Stationary upper sleeve inside carriage (never pokes above portal beam!) */}
+              <TechnicalMesh
+                geometry={geoms.gantrySleeve}
+                color={CAD_PALETTE.hmiSlate}
+                position={[0, 1.67, 0]}
+              />
+              {/* Telescoping Chrome Rod scaled cleanly from carriage to platen */}
+              <mesh
+                ref={gantryRodRef}
+                geometry={geoms.gantryChromeRod}
+                position={[0, 1.6, 0]}
               >
-                <TechnicalMesh
-                  geometry={geoms.gantryMast}
-                  color={CAD_PALETTE.stainlessPolished}
-                  position={[0, 0.36, 0]}
-                  onSelect={selectHandler('loading-actuator')}
-                />
+                <meshStandardMaterial color="#94A3B8" roughness={0.35} metalness={0.5} />
+              </mesh>
+              <group ref={gantryZHeadRef} position={[0, CASE_PACKER_DECK_M + 0.5, 0]}>
                 <TechnicalMesh
                   geometry={geoms.vacuumPlaten}
                   color={CAD_PALETTE.copperHeat}
@@ -724,7 +853,7 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
                       key={`${i}-${j}`}
                       geometry={geoms.suctionCup}
                       color={CAD_PALETTE.hmiSlate}
-                      position={[arrayL * fx, -0.025, arrayW * fz]}
+                      position={[arrayL * fx, -0.024, arrayW * fz]}
                       edgeThreshold={EDGE_THRESHOLD.CURVED}
                     />
                   )),
@@ -734,31 +863,42 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
           </>
         ) : (
           <>
-            {/* Side-Load Servo Pusher & Stainless Loading Horn */}
+            {/* Side-Load Horizontal Pusher & 4-Sided Guiding Funnel Horn */}
             <TechnicalMesh
-              geometry={geoms.pusherBase}
+              geometry={geoms.pusherRailBase}
               color={CAD_PALETTE.stainlessPolished}
-              position={[uLoadCase * flowSign, CASE_PACKER_DECK_M - 0.04, -0.24]}
+              position={[uLoadCase * flowSign, CASE_PACKER_DECK_M - 0.036, -0.52]}
               selected={selectedSpecId === 'loading-actuator'}
               onSelect={selectHandler('loading-actuator')}
             />
-            <TechnicalMesh
-              geometry={geoms.funnelHornRoof}
-              color={CAD_PALETTE.stainlessPolished}
-              position={[
-                uLoadCase * flowSign,
-                CASE_PACKER_DECK_M + arrayH + 0.03,
-                -0.03,
-              ]}
-              onSelect={selectHandler('loading-actuator')}
-            />
+            {[-arrayL * 0.36, arrayL * 0.36].map((dx, i) => (
+              <TechnicalMesh
+                key={i}
+                geometry={geoms.pusherGuideRod}
+                color={CAD_PALETTE.stainlessPolished}
+                position={[(uLoadCase + dx) * flowSign, CASE_PACKER_DECK_M + 0.015, -0.58]}
+                rotation={[Math.PI / 2, 0, 0]}
+                edgeThreshold={EDGE_THRESHOLD.CURVED}
+              />
+            ))}
+
+            {/* 4-Sided Stainless Guiding Funnel Horn leading directly into OPEN -Z carton mouth */}
+            <group position={[uLoadCase * flowSign, CASE_PACKER_DECK_M + wallT, (zInfeed + arrayW * 0.5 + zCaseLine - caseW * 0.5) * 0.5]}>
+              <TechnicalMesh geometry={geoms.funnelTopBot} color={CAD_PALETTE.stainlessPolished} position={[0, caseH, 0]} />
+              <TechnicalMesh geometry={geoms.funnelTopBot} color={CAD_PALETTE.stainlessPolished} position={[0, 0, 0]} />
+              {[-1, 1].map((s) => (
+                <TechnicalMesh
+                  key={s}
+                  geometry={geoms.funnelSide}
+                  color={CAD_PALETTE.stainlessPolished}
+                  position={[s * (caseL * 0.5), caseH * 0.5, 0]}
+                />
+              ))}
+            </group>
+
             <group
               ref={sidePusherHeadRef}
-              position={[
-                uLoadCase * flowSign,
-                CASE_PACKER_DECK_M + arrayH * 0.5 + 0.015,
-                zInfeed - arrayW * 0.5 - 0.08,
-              ]}
+              position={[uLoadCase * flowSign, CASE_PACKER_DECK_M + arrayH * 0.5 + wallT + 0.008, zInfeed - arrayW * 0.5 - 0.06]}
             >
               <TechnicalMesh
                 geometry={geoms.pusherPlate}
@@ -767,9 +907,9 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
                 onSelect={selectHandler('loading-actuator')}
               />
               <TechnicalMesh
-                geometry={geoms.pusherRod}
+                geometry={geoms.pusherPushRod}
                 color={CAD_PALETTE.stainlessPolished}
-                position={[0, 0, -0.29]}
+                position={[0, 0, -0.24]}
                 rotation={[Math.PI / 2, 0, 0]}
                 edgeThreshold={EDGE_THRESHOLD.CURVED}
               />
@@ -781,9 +921,9 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
           spec={SPEC_MAP['loading-actuator']}
           lang={lang}
           position={[
-            (params.loadStyle === 'topLoad' ? -0.22 : uLoadCase) * flowSign,
-            params.loadStyle === 'topLoad' ? 1.88 : CASE_PACKER_DECK_M + arrayH + 0.25,
-            params.loadStyle === 'topLoad' ? 0.16 : -0.34,
+            (isSideLoad ? uLoadCase : -0.22) * flowSign,
+            isSideLoad ? CASE_PACKER_DECK_M + arrayH + 0.25 : 1.98,
+            isSideLoad ? -0.34 : 0.16,
           ]}
           selected={selectedSpecId === 'loading-actuator'}
           visible={showSpecPins}
@@ -791,18 +931,14 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
         />
       </group>
 
-      {/* ⑤ Flap Tucker, Plow Rails & Top/Bottom Tape Sealer */}
+      {/* ⑤ Flap Tucker & OPP Tape Sealer Arch (strictly clear of carton width/height!) */}
       <group position={getOffset('flap-folder-sealer')}>
         {[-1, 1].map((side) => (
           <TechnicalMesh
             key={side}
             geometry={geoms.taperArch}
             color={CAD_PALETTE.stainlessPolished}
-            position={[
-              0.78 * flowSign,
-              CASE_PACKER_DECK_M + (caseH + 0.24) * 0.5,
-              zCaseLine + side * (caseW * 0.5 + 0.08),
-            ]}
+            position={[0.98 * flowSign, CASE_PACKER_DECK_M + (caseH + 0.26) * 0.5, zCaseLine + side * (caseW * 0.5 + 0.09)]}
             selected={selectedSpecId === 'flap-folder-sealer'}
             onSelect={selectHandler('flap-folder-sealer')}
           />
@@ -810,14 +946,14 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
         <TechnicalMesh
           geometry={geoms.tapeHead}
           color={CAD_PALETTE.crimsonSeal}
-          position={[0.78 * flowSign, CASE_PACKER_DECK_M + caseH + 0.1, zCaseLine]}
+          position={[0.98 * flowSign, CASE_PACKER_DECK_M + caseH + 0.1, zCaseLine]}
           selected={selectedSpecId === 'flap-folder-sealer'}
           onSelect={selectHandler('flap-folder-sealer')}
         />
         <TechnicalMesh
           geometry={geoms.tapeRoll}
           color={CAD_PALETTE.productBiscuit}
-          position={[0.78 * flowSign, CASE_PACKER_DECK_M + caseH + 0.24, zCaseLine]}
+          position={[0.98 * flowSign, CASE_PACKER_DECK_M + caseH + 0.23, zCaseLine]}
           rotation={[Math.PI / 2, 0, 0]}
           edgeThreshold={EDGE_THRESHOLD.CURVED}
         />
@@ -825,14 +961,14 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
         <SpecPin3D
           spec={SPEC_MAP['flap-folder-sealer']}
           lang={lang}
-          position={[0.78 * flowSign, CASE_PACKER_DECK_M + caseH + 0.36, zCaseLine + 0.1]}
+          position={[0.98 * flowSign, CASE_PACKER_DECK_M + caseH + 0.36, zCaseLine + 0.1]}
           selected={selectedSpecId === 'flap-folder-sealer'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ⑥ Powered Stainless Roller Case Discharge + Sealed Master Cartons */}
+      {/* ⑥ Stainless Roller Case Discharge + Sealed Cartons */}
       <group position={getOffset('case-discharge')}>
         <TechnicalMesh
           geometry={geoms.dischargeFrame}
@@ -841,21 +977,38 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
           selected={selectedSpecId === 'case-discharge'}
           onSelect={selectHandler('case-discharge')}
         />
-        {Array.from({ length: 12 }).map((_, idx) => {
-          const u = 0.68 + idx * 0.13;
-          return (
-            <TechnicalMesh
-              key={idx}
-              geometry={geoms.rollerTube}
-              color={CAD_PALETTE.stainlessPolished}
-              position={[u * flowSign, CASE_PACKER_DECK_M - 0.022, zCaseLine]}
-              rotation={[Math.PI / 2, 0, 0]}
-              edgeThreshold={EDGE_THRESHOLD.CURVED}
-            />
-          );
-        })}
+        {[0.88, 1.98].map((u, i) =>
+          [-1, 1].map((side, j) => (
+            <group
+              key={`out-leg-${i}-${j}`}
+              position={[u * flowSign, 0, zCaseLine + side * Math.max(0.16, caseW * 0.5 + 0.03)]}
+            >
+              <TechnicalMesh
+                geometry={geoms.convLeg}
+                color={CAD_PALETTE.stainlessPolished}
+                position={[0, (CASE_PACKER_DECK_M - 0.088) * 0.5 + 0.024, 0]}
+                edgeThreshold={EDGE_THRESHOLD.CURVED}
+              />
+              <TechnicalMesh
+                geometry={geoms.footDisc}
+                color={CAD_PALETTE.frameBaseDark}
+                position={[0, 0.012, 0]}
+                edgeThreshold={EDGE_THRESHOLD.CURVED}
+              />
+            </group>
+          )),
+        )}
+        {Array.from({ length: 12 }).map((_, idx) => (
+          <TechnicalMesh
+            key={idx}
+            geometry={geoms.rollerTube}
+            color={CAD_PALETTE.stainlessPolished}
+            position={[(0.68 + idx * 0.13) * flowSign, CASE_PACKER_DECK_M - 0.022, zCaseLine]}
+            rotation={[Math.PI / 2, 0, 0]}
+            edgeThreshold={EDGE_THRESHOLD.CURVED}
+          />
+        ))}
 
-        {/* Discharging Sealed RSC Cases (semi-transparent to reveal C x R x L matrix inside!) */}
         {Array.from({ length: 4 }).map((_, cIdx) => (
           <group
             key={`out-case-${cIdx}`}
@@ -888,11 +1041,7 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
           </group>
         ))}
 
-        <FlowArrow3D
-          position={[1.65 * flowSign, CASE_PACKER_DECK_M + caseH + 0.14, zCaseLine]}
-          flowSign={flowSign}
-          color="#059669"
-        />
+        <FlowArrow3D position={[1.65 * flowSign, CASE_PACKER_DECK_M + caseH + 0.14, zCaseLine]} flowSign={flowSign} color="#059669" />
 
         <SpecPin3D
           spec={SPEC_MAP['case-discharge']}
@@ -904,77 +1053,92 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
         />
       </group>
 
-      {/* ⑦ Full-Height Interlocked Polycarbonate Safety Enclosure */}
+      {/* ⑦ Framed Polycarbonate Safety Enclosure (flush to outer portal face z = ±0.64) */}
       <group position={getOffset('safety-enclosure')}>
-        <TechnicalMesh
-          geometry={geoms.safetyPanelFront}
-          color={CAD_PALETTE.guardPolycarb}
-          position={[0, 1.38, 0.58]}
-          opacity={guardAlpha}
-          renderOrder={RENDER_ORDER.SAFETY_GUARD}
-          selected={selectedSpecId === 'safety-enclosure'}
-          onSelect={selectHandler('safety-enclosure')}
-        />
-        <TechnicalMesh
-          geometry={geoms.safetyPanelTop}
-          color={CAD_PALETTE.guardPolycarb}
-          position={[0, 1.94, 0]}
-          opacity={guardAlpha * 0.85}
-          renderOrder={RENDER_ORDER.SAFETY_GUARD}
-          onSelect={selectHandler('safety-enclosure')}
-        />
+        {guardAlpha > 0.03 && (
+          <>
+            <TechnicalMesh
+              geometry={geoms.safetyPanelFront}
+              color={CAD_PALETTE.guardPolycarb}
+              position={[0, 1.46, 0.64]}
+              opacity={guardAlpha}
+              renderOrder={RENDER_ORDER.SAFETY_GUARD}
+              edges={false}
+              selected={selectedSpecId === 'safety-enclosure'}
+              onSelect={selectHandler('safety-enclosure')}
+            />
+            <TechnicalMesh
+              geometry={geoms.safetyPanelTop}
+              color={CAD_PALETTE.guardPolycarb}
+              position={[0, 2.02, 0]}
+              opacity={guardAlpha * 0.75}
+              renderOrder={RENDER_ORDER.SAFETY_GUARD}
+              edges={false}
+            />
+          </>
+        )}
 
         <SpecPin3D
           spec={SPEC_MAP['safety-enclosure']}
           lang={lang}
-          position={[-0.15 * flowSign, 1.56, 0.6]}
+          position={[0, 1.56, 0.65]}
           selected={selectedSpecId === 'safety-enclosure'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ⑧ Swivel HMI Pendant & Andon Beacon */}
+      {/* ⑧ Swivel HMI Pendant (outside front-left post) & 3-Tier Andon Beacon */}
       <group position={getOffset('hmi-beacon')}>
         <TechnicalMesh
           geometry={geoms.hmiArmTube}
           color={CAD_PALETTE.stainlessPolished}
-          position={[-1.42 * flowSign, 1.52, 0.58]}
+          position={[-1.56 * flowSign, 1.52, 0.68]}
           edgeThreshold={EDGE_THRESHOLD.CURVED}
         />
-        <TechnicalMesh
-          geometry={geoms.hmiBox}
-          color={CAD_PALETTE.hmiSlate}
-          position={[-1.42 * flowSign, 1.36, 0.66]}
-          rotation={[-0.16, 0, 0]}
-          selected={selectedSpecId === 'hmi-beacon'}
-          onSelect={selectHandler('hmi-beacon')}
-        />
-        <TechnicalMesh
-          geometry={geoms.hmiGlass}
-          color={CAD_PALETTE.hmiScreen}
-          position={[-1.42 * flowSign, 1.365, 0.686]}
-          rotation={[-0.16, 0, 0]}
-          edges={false}
-        />
+        <group position={[-1.56 * flowSign, 1.36, 0.78]} rotation={[-0.16, 0, 0]}>
+          <TechnicalMesh
+            geometry={geoms.hmiBox}
+            color={CAD_PALETTE.hmiSlate}
+            selected={selectedSpecId === 'hmi-beacon'}
+            onSelect={selectHandler('hmi-beacon')}
+          />
+          <mesh
+            geometry={geoms.hmiScreenPlane}
+            position={[0, 0, 0.023]}
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelectedSpecId('hmi-beacon');
+            }}
+          >
+            <meshBasicMaterial map={hmiTexture} />
+          </mesh>
+        </group>
 
         <TechnicalMesh
           geometry={geoms.andonPole}
           color={CAD_PALETTE.stainlessPolished}
-          position={[0 * flowSign, 2.14, 0.58]}
+          position={[0, 2.22, 0.62]}
           edgeThreshold={EDGE_THRESHOLD.CURVED}
         />
-        <TechnicalMesh
-          geometry={geoms.andonLamp}
-          color={derived.warnings.length > 0 ? '#F59E0B' : '#10B981'}
-          position={[0 * flowSign, 2.3, 0.58]}
-          edgeThreshold={EDGE_THRESHOLD.CURVED}
-        />
+        {[
+          { y: 2.35, color: derived.warnings.length > 0 ? '#94A3B8' : '#10B981' },
+          { y: 2.4, color: derived.warnings.length > 0 ? '#F59E0B' : '#94A3B8' },
+          { y: 2.45, color: '#CBD5E1' },
+        ].map((seg, i) => (
+          <TechnicalMesh
+            key={i}
+            geometry={geoms.andonSeg}
+            color={seg.color}
+            position={[0, seg.y, 0.62]}
+            edgeThreshold={EDGE_THRESHOLD.CURVED}
+          />
+        ))}
 
         <SpecPin3D
           spec={SPEC_MAP['hmi-beacon']}
           lang={lang}
-          position={[-1.42 * flowSign, 1.62, 0.66]}
+          position={[-1.56 * flowSign, 1.62, 0.78]}
           selected={selectedSpecId === 'hmi-beacon'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
