@@ -1,0 +1,123 @@
+import { VIEW_PRESET_MAP } from './views';
+import type {
+  CameraProjection,
+  EquipmentId,
+  Language,
+  UnitSystem,
+  ViewPresetId,
+} from './types';
+import {
+  DEFAULT_FLOW_WRAPPER_PARAMS,
+  sanitizeFlowWrapperParams,
+  type FlowWrapperParams,
+} from '../equipment/flow-wrapper/schema';
+
+export interface UrlSnapshotState {
+  equipmentId: EquipmentId;
+  lang: Language;
+  units: UnitSystem;
+  projection: CameraProjection;
+  activeView: ViewPresetId;
+  playbackSpeed: number;
+  flowWrapperParams?: FlowWrapperParams;
+  extraEquipmentParams?: Record<string, Record<string, unknown>>;
+}
+
+const VALID_EQUIPMENT_IDS: readonly EquipmentId[] = [
+  'flow-wrapper',
+  'biodigester',
+  'case-packer',
+];
+
+const VALID_SPEEDS = [0.25, 0.5, 1, 2];
+
+export function serializeUrlSnapshot(state: {
+  equipmentId: EquipmentId;
+  lang: Language;
+  units: UnitSystem;
+  projection: CameraProjection;
+  activeView: ViewPresetId;
+  playbackSpeed: number;
+  activeParams: Record<string, unknown>;
+}): string {
+  const params = new URLSearchParams();
+  params.set('eq', state.equipmentId);
+  params.set('lang', state.lang);
+  params.set('units', state.units);
+  params.set('proj', state.projection);
+  params.set('view', state.activeView);
+  params.set('spd', String(state.playbackSpeed));
+
+  for (const [key, value] of Object.entries(state.activeParams)) {
+    if (value !== undefined && value !== null) {
+      params.set(`p_${key}`, String(value));
+    }
+  }
+
+  return `?${params.toString()}`;
+}
+
+export function parseUrlSnapshot(search: string): Partial<UrlSnapshotState> {
+  if (!search || search === '?') {
+    return {};
+  }
+
+  const sp = new URLSearchParams(search.startsWith('?') ? search : `?${search}`);
+  const result: Partial<UrlSnapshotState> = {};
+
+  const eq = sp.get('eq') as EquipmentId | null;
+  if (eq && VALID_EQUIPMENT_IDS.includes(eq)) {
+    result.equipmentId = eq;
+  }
+
+  const lang = sp.get('lang');
+  if (lang === 'en' || lang === 'zh') {
+    result.lang = lang;
+  }
+
+  const units = sp.get('units');
+  if (units === 'metric' || units === 'imperial') {
+    result.units = units;
+  }
+
+  const proj = sp.get('proj');
+  if (proj === 'perspective' || proj === 'orthographic') {
+    result.projection = proj;
+  }
+
+  const view = sp.get('view') as ViewPresetId | null;
+  if (view && view in VIEW_PRESET_MAP) {
+    result.activeView = view;
+  }
+
+  const spdRaw = Number(sp.get('spd'));
+  if (VALID_SPEEDS.includes(spdRaw)) {
+    result.playbackSpeed = spdRaw;
+  }
+
+  const rawEquipmentParams: Record<string, unknown> = {};
+  for (const [key, value] of sp.entries()) {
+    if (key.startsWith('p_')) {
+      const paramKey = key.slice(2);
+      const asNum = Number(value);
+      rawEquipmentParams[paramKey] =
+        value.trim() !== '' && Number.isFinite(asNum) ? asNum : value;
+    }
+  }
+
+  const targetEq = result.equipmentId ?? 'flow-wrapper';
+  if (Object.keys(rawEquipmentParams).length > 0) {
+    if (targetEq === 'flow-wrapper') {
+      result.flowWrapperParams = sanitizeFlowWrapperParams({
+        ...DEFAULT_FLOW_WRAPPER_PARAMS,
+        ...rawEquipmentParams,
+      });
+    } else {
+      result.extraEquipmentParams = {
+        [targetEq]: rawEquipmentParams,
+      };
+    }
+  }
+
+  return result;
+}
