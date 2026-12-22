@@ -6,7 +6,7 @@
 
 | Folder | Drive ID | Link | Purpose |
 | :--- | :--- | :--- | :--- |
-| `00_Plans_and_Docs/` | `1RfgIl1R02CA6PC-BMdKLX79kUAYMzFk2` | [Open](https://drive.google.com/drive/folders/1RfgIl1R02CA6PC-BMdKLX79kUAYMzFk2) | Architecture plans ([`Process-Simulator_Plan_v3.0.md`](https://drive.google.com/file/d/1kTmNol0h03KEBRe5msuVFcC6IURw8Fi9/view)), design decisions, meeting notes |
+| `00_Plans_and_Docs/` | `1RfgIl1R02CA6PC-BMdKLX79kUAYMzFk2` | [Open](https://drive.google.com/drive/folders/1RfgIl1R02CA6PC-BMdKLX79kUAYMzFk2) | Architecture plans ([`Process-Simulator_Plan_v3.0.md`](https://drive.google.com/file/d/1kTmNol0h03KEBRe5msuVFcC6IURw8Fi9/view)), 3D modeling playbook ([`3D_MODEL_GENERATION_PLAYBOOK.md`](https://drive.google.com/file/d/1tP9P-3Ts8Qpsjp-wosJO2uL2F2P_bzUa/view)), design decisions, meeting notes |
 | `01_Equipment_References/` | `1fNgKXOcU4dJo7c3T5jaefjWVvrvM3Pry` | [Open](https://drive.google.com/drive/folders/1fNgKXOcU4dJo7c3T5jaefjWVvrvM3Pry) | Vendor manuals, cutaway PDFs, reference photos/videos |
 | `├─ 01_Horizontal_Flow_Wrapper/` | `1fEqmbJzmcO4NyXGKK8y0rDn9fKpHj2nR` | [Open](https://drive.google.com/drive/folders/1fEqmbJzmcO4NyXGKK8y0rDn9fKpHj2nR) | Slice #1 HFFS references |
 | `├─ 02_Biodigester/` | `1juwGdSzfv7VXZlR6qu2WP79TVkpCW6eq` | [Open](https://drive.google.com/drive/folders/1juwGdSzfv7VXZlR6qu2WP79TVkpCW6eq) | Slice #2 Biodigester references |

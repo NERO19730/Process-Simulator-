@@ -9,6 +9,7 @@ Interactive 3D CAD **Technical Illustration** simulator for **food, pharmaceutic
 ## Documentation
 
 - **Master Plan (v3.0)**: [`docs/plans/feasibility_and_dev_plan_v3.0.md`](docs/plans/feasibility_and_dev_plan_v3.0.md)
+- **3D Model Generation Playbook (Zero-Interference CAD SOP)**: [`docs/3D_MODEL_GENERATION_PLAYBOOK.md`](docs/3D_MODEL_GENERATION_PLAYBOOK.md)
 - **Google Drive Hub Index**: [`docs/DRIVE_STRUCTURE.md`](docs/DRIVE_STRUCTURE.md)
 
 ## MVP Scope & Delivered Capabilities
