@@ -14,6 +14,10 @@ import { SpecPin3D } from '../../primitives3d/SpecPin3D';
 import { FlowArrow3D } from '../../primitives3d/FlowArrow3D';
 import { PortMarker3D } from '../../primitives3d/PortMarker3D';
 import {
+  AccessibilityZoneFloor3D,
+  OperatorMannequin3D,
+} from '../../primitives3d/OperatorAccessibility3D';
+import {
   getBiodigesterPorts,
   resolveBiodigesterGeometry,
   type BiodigesterParams,
@@ -142,6 +146,8 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
   const lang = useSimulatorStore((s) => s.lang);
   const showSpecPins = useSimulatorStore((s) => s.showSpecPins);
   const showPorts = useSimulatorStore((s) => s.showPorts);
+  const showOperatorAccess = useSimulatorStore((s) => s.showOperatorAccess);
+  const serviceAccessMode = useSimulatorStore((s) => s.serviceAccessMode);
   const selectedSpecId = useSimulatorStore((s) => s.selectedSpecId);
   const setSelectedSpecId = useSimulatorStore((s) => s.setSelectedSpecId);
 
@@ -989,6 +995,61 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
           onSelect={setSelectedSpecId}
         />
       </group>
+
+      {/* ⑨ 1.75 m Ergonomic Human Scale Reference & Plant Maintenance Accessibility Zones */}
+      {showOperatorAccess && (
+        <group name="BiodigesterOperatorAccessibility" userData={{ excludeFromExport: true }}>
+          <OperatorMannequin3D
+            position={
+              serviceAccessMode
+                ? [(rOut + 0.62) * flowSign, 0, 0.28]
+                : [-(rOut + 0.66) * flowSign, 0, 0.84]
+            }
+            rotationY={serviceAccessMode ? Math.atan2(-flowSign * 0.4, -1) : Math.PI}
+            serviceMode={serviceAccessMode}
+            onSelect={selectHandler(serviceAccessMode ? 'effluent-gas-skid' : 'feed-manifold')}
+          />
+
+          <AccessibilityZoneFloor3D
+            center={[-(rOut + 0.68) * flowSign, 0.92]}
+            size={[1.48, 1.05]}
+            code="A1"
+            title={lang === 'zh' ? '螺杆泵定子拔出检修区' : 'PUMP STATOR PULL-OUT'}
+            subtitle={
+              lang === 'zh' ? '轴向拔出 ≥1.20m 净空' : '≥1.20m AXIAL SERVICE'
+            }
+            tone="operator"
+            onSelect={selectHandler('feed-manifold')}
+          />
+
+          <AccessibilityZoneFloor3D
+            center={[(rOut + 0.68) * flowSign, 0.22]}
+            size={[1.32, 1.08]}
+            code="A2"
+            title={lang === 'zh' ? '冷凝罐排污与沼气取样' : 'CONDENSATE & GAS SAMPLE'}
+            subtitle={
+              lang === 'zh' ? '巡检净空 ≥0.90m' : '≥0.90m DRAIN CLEARANCE'
+            }
+            tone="changeover"
+            emphasized={serviceAccessMode}
+            onSelect={selectHandler('effluent-gas-skid')}
+          />
+
+          <AccessibilityZoneFloor3D
+            center={[0, -(rOut + 0.92)]}
+            size={[2.2, 1.15]}
+            code="M1"
+            title={lang === 'zh' ? 'DN600 侧人孔与受限空间救援' : 'DN600 MANWAY & LADDER'}
+            subtitle={
+              lang === 'zh' ? '人孔正前 ≥1.20m 救援区' : '≥1.20m RESCUE CLEARANCE'
+            }
+            tone="maintenance"
+            facing="rear"
+            emphasized={serviceAccessMode}
+            onSelect={selectHandler('insulated-shell')}
+          />
+        </group>
+      )}
 
       {/* Standard 1u = 1m Coupling Ports */}
       {ports.map((port) => (

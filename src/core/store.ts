@@ -39,6 +39,8 @@ export interface SimulatorStoreState {
   presentationMode: boolean;
   showSpecPins: boolean;
   showPorts: boolean;
+  showOperatorAccess: boolean;
+  serviceAccessMode: boolean;
   drawerOpen: boolean;
   activeDrawerTab: DrawerTab;
   selectedSpecId: string | null;
@@ -60,6 +62,8 @@ export interface SimulatorStoreState {
   setPresentationMode: (enabled: boolean) => void;
   setShowSpecPins: (visible: boolean) => void;
   setShowPorts: (visible: boolean) => void;
+  setShowOperatorAccess: (visible: boolean) => void;
+  setServiceAccessMode: (enabled: boolean) => void;
   setDrawerOpen: (open: boolean) => void;
   toggleDrawerOpen: () => void;
   setActiveDrawerTab: (tab: DrawerTab) => void;
@@ -90,6 +94,8 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
   presentationMode: false,
   showSpecPins: false,
   showPorts: false,
+  showOperatorAccess: true,
+  serviceAccessMode: false,
   drawerOpen: true,
   activeDrawerTab: 'setup',
   selectedSpecId: null,
@@ -129,6 +135,8 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
   setPresentationMode: (presentationMode) => set({ presentationMode }),
   setShowSpecPins: (showSpecPins) => set({ showSpecPins }),
   setShowPorts: (showPorts) => set({ showPorts }),
+  setShowOperatorAccess: (showOperatorAccess) => set({ showOperatorAccess }),
+  setServiceAccessMode: (serviceAccessMode) => set({ serviceAccessMode }),
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
   toggleDrawerOpen: () => set((s) => ({ drawerOpen: !s.drawerOpen })),
   setActiveDrawerTab: (activeDrawerTab) => set({ activeDrawerTab }),
@@ -161,12 +169,24 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
   resetActiveEquipmentParams: () =>
     set((s) => {
       if (s.equipmentId === 'flow-wrapper') {
-        return { flowWrapperParams: DEFAULT_FLOW_WRAPPER_PARAMS, playbackSpeed: 1 };
+        return {
+          flowWrapperParams: DEFAULT_FLOW_WRAPPER_PARAMS,
+          playbackSpeed: 1,
+          serviceAccessMode: false,
+        };
       }
       if (s.equipmentId === 'biodigester') {
-        return { biodigesterParams: DEFAULT_BIODIGESTER_PARAMS, playbackSpeed: 1 };
+        return {
+          biodigesterParams: DEFAULT_BIODIGESTER_PARAMS,
+          playbackSpeed: 1,
+          serviceAccessMode: false,
+        };
       }
-      return { casePackerParams: DEFAULT_CASE_PACKER_PARAMS, playbackSpeed: 1 };
+      return {
+        casePackerParams: DEFAULT_CASE_PACKER_PARAMS,
+        playbackSpeed: 1,
+        serviceAccessMode: false,
+      };
     }),
 
   setActiveFlowDirection: (dir) =>

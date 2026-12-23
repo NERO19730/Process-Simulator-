@@ -35,10 +35,17 @@ export const FLOW_WRAPPER_SPECS: readonly SubassemblySpec[] = [
         label: { en: 'Servo Axes', zh: '独立伺服轴数' },
         value: { en: '4-Axis Electronic Cam (Infeed / Unwind / Fin / Rotary Jaw)', zh: '4 轴电子凸轮同步（进料/放卷/纵封/横封）' },
       },
+      {
+        label: { en: 'Rear Service Aisle', zh: '后侧检修通道要求' },
+        value: {
+          en: '≥ 1000 mm clear behind 540 mm hinged doors (IEC 60204-1)',
+          zh: '540 mm 对开门后预留 ≥ 1000 mm 电气检修净空 (IEC 60204-1)',
+        },
+      },
     ],
     commonPitfall: {
-      en: 'Verify IP54 vs IP65 washdown rating early — caustic foam washdown requires AISI 316L & purged bearings.',
-      zh: '干式擦拭选 IP54 即可；若车间需碱性泡沫高压冲洗，必须提前锁定 IP65 与 AISI 316L 防护等级。',
+      en: 'Never push the rear servo cabinet flush against a wall — 540 mm door swing + 1.0 m IEC 60204-1 live-troubleshooting aisle is mandatory.',
+      zh: '切勿将后置电控箱紧贴车间墙壁布置——必须预留 540 mm 开门半径与 ≥ 1.0 m 带电检修安全退步通道。',
     },
     getExplodeOffset: () => [0, 0, 0],
   },
@@ -65,8 +72,11 @@ export const FLOW_WRAPPER_SPECS: readonly SubassemblySpec[] = [
         value: { en: '±0.5 mm electronic registration ("No-Product No-Bag")', zh: '±0.5 mm 色标纠偏（支持“无物料不切袋”防空包）' },
       },
       {
-        label: { en: 'Lug Changeover', zh: '推指换型方式' },
-        value: { en: 'Tool-less snap-in POM lugs', zh: '免工具卡扣式快换食品级推指' },
+        label: { en: 'Ergonomic Loading', zh: '人机放料与清扫可达性' },
+        value: {
+          en: '900 mm deck height, ≤ 450 mm reach, ≥ 900 mm front operator aisle',
+          zh: '900 mm 站姿最佳放料高度，≤ 450 mm 前伸半径，≥ 900 mm 操作通道',
+        },
       },
     ],
     commonPitfall: {
@@ -80,22 +90,25 @@ export const FLOW_WRAPPER_SPECS: readonly SubassemblySpec[] = [
     index: 3,
     code: 'SUB-03',
     name: {
-      en: 'Servo Film Unwind & Dancer Tension Rollers',
-      zh: '伺服卷膜放卷轴与张力摆杆辊组',
+      en: 'Ergonomic Film Unwind & Splicing Table',
+      zh: '人机胸高放卷膜轴与快夹接膜台',
     },
     colorHex: CAD_PALETTE.filmSky,
     materialSpec: {
-      en: 'Pneumatic Expanding Core Chuck (Ø76 mm) + Hard-Anodized Low-Inertia Rollers',
-      zh: 'Ø76 mm (3") 气胀式快锁膜轴 + 硬质阳极氧化低惯量导膜辊与色标电眼',
+      en: 'Pneumatic Expanding Core Chuck (Ø76 mm @ 1.44 m) + Angled Splicing Clamp Bar',
+      zh: '1.44 m 胸高 Ø76 mm 气胀快锁膜轴 + 1.35 m 倾斜不锈钢压膜接膜切刀台',
     },
     functionSummary: {
-      en: 'Unwinds BOPP/laminated roll stock at constant low web tension proportional to v_web while tracking print registration marks.',
-      zh: '按实时膜耗线速度 v_web 闭环恒张力放卷，并通过光电色标传感器实时补偿印刷袋长热缩误差。',
+      en: 'Places cantilevered roll loading and film splicing within comfortable standing reach without overhead lifting while holding constant web tension.',
+      zh: '将悬臂上卷高度控制在 1.44 m 人机舒适区并配 1.35 m 接膜压条，无需登高即可单人换卷穿膜。',
     },
     keySpecs: [
       {
-        label: { en: 'Max Roll OD', zh: '最大母卷外径' },
-        value: { en: 'Ø350 mm (optional dual-spindle auto-splicer)', zh: 'Ø350 mm（高产线可选双轴不停机自动接膜）' },
+        label: { en: 'Mandrel Ergonomics', zh: '上膜人机高度与拔卷净空' },
+        value: {
+          en: '1440 mm spindle height (roll hoist advised > 18 kg), +480 mm front pull-out',
+          zh: '1440 mm 膜轴标高（单卷 > 18 kg 建议配移动上膜车），正前方 ≥ 480 mm 拔卷净空',
+        },
       },
       {
         label: { en: 'Film Compatibility', zh: '适用包材' },
@@ -103,8 +116,8 @@ export const FLOW_WRAPPER_SPECS: readonly SubassemblySpec[] = [
       },
     ],
     commonPitfall: {
-      en: 'Confirm film COF (coefficient of friction) and unwind winding direction (print-out vs print-in) before ordering roll stock.',
-      zh: '定制印刷膜前务必确认出膜绕向（外印/内印）及内层热封起封温度与摩擦系数 (COF)。',
+      en: 'Avoid >1.55 m overhead film spindles for 20+ kg rolls (ISO 11228-1 lift risk) and confirm print-out vs print-in winding before ordering film.',
+      zh: '20 kg 以上母卷严禁布置在 >1.55 m 过肩高度（违反 ISO 11228 搬运人机规范），订膜前须确认外印/内印绕向。',
     },
     getExplodeOffset: () => [0, 0.42, 0],
   },

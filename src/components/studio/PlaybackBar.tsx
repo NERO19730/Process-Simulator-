@@ -2,12 +2,14 @@ import React from 'react';
 import {
   ArrowLeftRight,
   BoxSelect,
+  DoorOpen,
   GitCommitHorizontal,
   Layers,
   MapPin,
   Pause,
   Play,
   RotateCcw,
+  UserCheck,
 } from 'lucide-react';
 import type { FlowDirection } from '../../core/types';
 import { UI_STRINGS } from '../../core/i18n';
@@ -33,6 +35,10 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ flowDirection }) => {
   const setShowSpecPins = useSimulatorStore((s) => s.setShowSpecPins);
   const showPorts = useSimulatorStore((s) => s.showPorts);
   const setShowPorts = useSimulatorStore((s) => s.setShowPorts);
+  const showOperatorAccess = useSimulatorStore((s) => s.showOperatorAccess);
+  const setShowOperatorAccess = useSimulatorStore((s) => s.setShowOperatorAccess);
+  const serviceAccessMode = useSimulatorStore((s) => s.serviceAccessMode);
+  const setServiceAccessMode = useSimulatorStore((s) => s.setServiceAccessMode);
   const getActiveExplode = useSimulatorStore((s) => s.getActiveExplode);
   const setActiveExplode = useSimulatorStore((s) => s.setActiveExplode);
   const activeExplode = useSimulatorStore((s) => {
@@ -101,6 +107,47 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ flowDirection }) => {
       </button>
 
       <div className="mx-0.5 h-4 w-px bg-slate-200" />
+
+      {/* Operator & Accessibility Zones + Open Guards/Doors */}
+      <button
+        type="button"
+        data-testid="dock-toggle-access"
+        onClick={() => setShowOperatorAccess(!showOperatorAccess)}
+        title={lang === 'zh' ? '显示操作员与人机可达分区' : 'Toggle Operator & Accessibility Zones'}
+        className={`flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+          showOperatorAccess
+            ? 'border-sky-500 bg-sky-50 text-sky-800'
+            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+        }`}
+      >
+        <UserCheck className="h-3 w-3" />
+        <span>{lang === 'zh' ? '人机' : 'Access'}</span>
+      </button>
+
+      <button
+        type="button"
+        data-testid="dock-toggle-service-doors"
+        onClick={() => {
+          const next = !serviceAccessMode;
+          setServiceAccessMode(next);
+          if (next && !showOperatorAccess) {
+            setShowOperatorAccess(true);
+          }
+        }}
+        title={
+          lang === 'zh'
+            ? '打开安全防护罩与后置电控门核查检修可达空间'
+            : 'Open safety hood & rear cabinet doors for maintenance clearance audit'
+        }
+        className={`flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+          serviceAccessMode
+            ? 'border-amber-500 bg-amber-50 text-amber-800'
+            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+        }`}
+      >
+        <DoorOpen className="h-3 w-3" />
+        <span>{lang === 'zh' ? '检修门' : 'Doors'}</span>
+      </button>
 
       {/* Quick Annotation & Explode Toggles */}
       <button

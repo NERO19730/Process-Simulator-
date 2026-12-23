@@ -13,6 +13,11 @@ import { TechnicalMesh } from '../../primitives3d/TechnicalMesh';
 import { SpecPin3D } from '../../primitives3d/SpecPin3D';
 import { FlowArrow3D } from '../../primitives3d/FlowArrow3D';
 import { PortMarker3D } from '../../primitives3d/PortMarker3D';
+import {
+  AccessibilityZoneFloor3D,
+  OperatorMannequin3D,
+  type OperatorPoseHandles,
+} from '../../primitives3d/OperatorAccessibility3D';
 import { createHmiFaceplateTexture } from '../../primitives3d/cadGeometry';
 import {
   CASE_PACKER_DECK_M,
@@ -37,6 +42,8 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
   const lang = useSimulatorStore((s) => s.lang);
   const showSpecPins = useSimulatorStore((s) => s.showSpecPins);
   const showPorts = useSimulatorStore((s) => s.showPorts);
+  const showOperatorAccess = useSimulatorStore((s) => s.showOperatorAccess);
+  const serviceAccessMode = useSimulatorStore((s) => s.serviceAccessMode);
   const selectedSpecId = useSimulatorStore((s) => s.selectedSpecId);
   const setSelectedSpecId = useSimulatorStore((s) => s.setSelectedSpecId);
 
@@ -49,13 +56,44 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
   const derived = useMemo(() => calculateCasePackerMetrics(params), [params]);
   const ports = useMemo(() => getCasePackerPorts(params), [params]);
 
+  const frontGuardDoorRef = useRef<THREE.Group | null>(null);
+  const accessOpenBlendRef = useRef(0);
+  const opRootRef = useRef<THREE.Group | null>(null);
+  const opHeadRef = useRef<THREE.Group | null>(null);
+  const opTorsoRef = useRef<THREE.Group | null>(null);
+  const opArmLRef = useRef<THREE.Group | null>(null);
+  const opForearmLRef = useRef<THREE.Group | null>(null);
+  const opArmRRef = useRef<THREE.Group | null>(null);
+  const opForearmRRef = useRef<THREE.Group | null>(null);
+  const opLegLRef = useRef<THREE.Group | null>(null);
+  const opLegRRef = useRef<THREE.Group | null>(null);
+
+  const operatorHandles = useMemo<OperatorPoseHandles>(
+    () => ({
+      root: opRootRef,
+      head: opHeadRef,
+      torso: opTorsoRef,
+      armL: opArmLRef,
+      forearmL: opForearmLRef,
+      armR: opArmRRef,
+      forearmR: opForearmRRef,
+      legL: opLegLRef,
+      legR: opLegRRef,
+    }),
+    [],
+  );
+
   // Live procedural HMI texture
   const hmiTexture = useMemo(() => {
+    if (serviceAccessMode) {
+      const title = lang === 'zh' ? 'ACP-TS-300 · 检修开门' : 'ACP-TS-300 · STO ACCESS';
+      return createHmiFaceplateTexture(title, 'SAFE STOP', '#F59E0B');
+    }
     const modeTag = isSideLoad ? 'SIDE-LOAD' : 'TOP-LOAD';
     const title = lang === 'zh' ? `ACP-TS-300 · ${modeTag}` : `ACP-TS-300 · ${modeTag}`;
     const readout = `${derived.effectiveCasesPerMin.toFixed(1)} CPM`;
     return createHmiFaceplateTexture(title, readout, '#F59E0B');
-  }, [lang, isSideLoad, derived.effectiveCasesPerMin]);
+  }, [lang, isSideLoad, derived.effectiveCasesPerMin, serviceAccessMode]);
 
   useEffect(() => {
     return () => {
@@ -228,8 +266,13 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
     };
   }, [geoms]);
 
-  useFrame(() => {
-    const tSec = simClock.time;
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const targetOpen = serviceAccessMode ? 1 : 0;
+    accessOpenBlendRef.current += (targetOpen - accessOpenBlendRef.current) * Math.min(1, dt * 7);
+    const openT = accessOpenBlendRef.current;
+
+    const tSec = serviceAccessMode ? 0.52 / Math.max(0.05, derived.effectiveCasesPerMin / 60) : simClock.time;
     const casesPerSec = derived.effectiveCasesPerMin / 60;
     const caseCycles = tSec * casesPerSec;
     const frac = ((caseCycles % 1) + 1) % 1;
@@ -399,6 +442,92 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
       dCase.visible = vis;
       if (vis) {
         dCase.position.set(u * flowSign, CASE_PACKER_DECK_M + caseH * 0.5 + 0.006, zCaseLine);
+      }
+    }
+
+    // Counterbalanced vertical safety guard door lifts open (+0.62 m) in serviceAccessMode
+    if (frontGuardDoorRef.current) {
+      frontGuardDoorRef.current.position.y = openT * 0.62;
+    }
+
+    // Operator interaction between HMI Pendant (u = -1.52) and Carton Blank Magazine / Loading Bay
+    if (showOperatorAccess && opRootRef.current) {
+      const liveTime = simClock.time;
+      if (serviceAccessMode) {
+        opRootRef.current.position.set(0.18 * flowSign, 0, isSideLoad ? 1.32 : 1.08);
+        opRootRef.current.rotation.y = Math.PI;
+        if (opTorsoRef.current) opTorsoRef.current.rotation.x = 0.1;
+        if (opArmLRef.current) opArmLRef.current.rotation.set(-0.68, 0, -0.08);
+        if (opForearmLRef.current) opForearmLRef.current.rotation.set(-0.56, 0, 0);
+        if (opArmRRef.current) opArmRRef.current.rotation.set(-0.68, 0, 0.08);
+        if (opForearmRRef.current) opForearmRRef.current.rotation.set(-0.56, 0, 0);
+        if (opLegLRef.current) opLegLRef.current.rotation.x = 0;
+        if (opLegRRef.current) opLegRRef.current.rotation.x = 0;
+      } else {
+        const period = 16;
+        const p = ((liveTime % period) + period) % period / period;
+        const uA = -1.52;
+        const uB = isSideLoad ? uLoadCase : 0.85;
+        const zA = 1.18;
+        const zB = isSideLoad ? 1.32 : 1.12;
+
+        let uOp = uA;
+        let zOp = zA;
+        let rotY = Math.PI;
+        let walking = false;
+
+        if (p < 0.35) {
+          uOp = uA;
+          zOp = zA;
+        } else if (p < 0.5) {
+          const s = smoothStep01((p - 0.35) / 0.15);
+          uOp = uA + (uB - uA) * s;
+          zOp = zA + (zB - zA) * s;
+          rotY = Math.atan2((uB - uA) * flowSign, zB - zA - 0.15);
+          walking = true;
+        } else if (p < 0.85) {
+          uOp = uB;
+          zOp = zB;
+        } else {
+          const s = smoothStep01((p - 0.85) / 0.15);
+          uOp = uB + (uA - uB) * s;
+          zOp = zB + (zA - zB) * s;
+          rotY = Math.atan2((uA - uB) * flowSign, zA - zB - 0.15);
+          walking = true;
+        }
+
+        opRootRef.current.position.set(uOp * flowSign, 0, zOp);
+        opRootRef.current.rotation.y = rotY;
+
+        if (walking) {
+          const stride = Math.sin(liveTime * 6.2) * 0.34;
+          if (opTorsoRef.current) opTorsoRef.current.rotation.x = 0.04;
+          if (opLegLRef.current) opLegLRef.current.rotation.x = stride;
+          if (opLegRRef.current) opLegRRef.current.rotation.x = -stride;
+          if (opArmLRef.current) opArmLRef.current.rotation.set(-stride * 0.6, 0, 0);
+          if (opForearmLRef.current) opForearmLRef.current.rotation.set(-0.22, 0, 0);
+          if (opArmRRef.current) opArmRRef.current.rotation.set(stride * 0.6, 0, 0);
+          if (opForearmRRef.current) opForearmRRef.current.rotation.set(-0.22, 0, 0);
+        } else if (p < 0.35) {
+          // HMI check
+          if (opTorsoRef.current) opTorsoRef.current.rotation.x = 0.02;
+          if (opLegLRef.current) opLegLRef.current.rotation.x = 0;
+          if (opLegRRef.current) opLegRRef.current.rotation.x = 0;
+          if (opArmRRef.current) opArmRRef.current.rotation.set(-0.88, 0, 0.05);
+          if (opForearmRRef.current) opForearmRRef.current.rotation.set(-0.46, 0, 0);
+          if (opArmLRef.current) opArmLRef.current.rotation.set(-0.2, 0, -0.05);
+          if (opForearmLRef.current) opForearmLRef.current.rotation.set(-0.32, 0, 0);
+        } else {
+          // Loading carton blanks into 1.06 m inclined magazine / checking taper
+          const loadMotion = Math.sin(liveTime * 2.5) * 0.08;
+          if (opTorsoRef.current) opTorsoRef.current.rotation.x = 0.09;
+          if (opLegLRef.current) opLegLRef.current.rotation.x = 0;
+          if (opLegRRef.current) opLegRRef.current.rotation.x = 0;
+          if (opArmLRef.current) opArmLRef.current.rotation.set(-0.62 + loadMotion, 0, -0.06);
+          if (opForearmLRef.current) opForearmLRef.current.rotation.set(-0.56, 0, 0);
+          if (opArmRRef.current) opArmRRef.current.rotation.set(-0.62 + loadMotion, 0, 0.06);
+          if (opForearmRRef.current) opForearmRRef.current.rotation.set(-0.56, 0, 0);
+        }
       }
     }
   });
@@ -1053,20 +1182,22 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
         />
       </group>
 
-      {/* ⑦ Framed Polycarbonate Safety Enclosure (flush to outer portal face z = ±0.64) */}
+      {/* ⑦ Framed Polycarbonate Safety Enclosure (vertical counterbalanced guard lifts in Service Mode!) */}
       <group position={getOffset('safety-enclosure')}>
         {guardAlpha > 0.03 && (
           <>
-            <TechnicalMesh
-              geometry={geoms.safetyPanelFront}
-              color={CAD_PALETTE.guardPolycarb}
-              position={[0, 1.46, 0.64]}
-              opacity={guardAlpha}
-              renderOrder={RENDER_ORDER.SAFETY_GUARD}
-              edges={false}
-              selected={selectedSpecId === 'safety-enclosure'}
-              onSelect={selectHandler('safety-enclosure')}
-            />
+            <group ref={frontGuardDoorRef}>
+              <TechnicalMesh
+                geometry={geoms.safetyPanelFront}
+                color={CAD_PALETTE.guardPolycarb}
+                position={[0, 1.46, 0.64]}
+                opacity={guardAlpha}
+                renderOrder={RENDER_ORDER.SAFETY_GUARD}
+                edges={false}
+                selected={selectedSpecId === 'safety-enclosure'}
+                onSelect={selectHandler('safety-enclosure')}
+              />
+            </group>
             <TechnicalMesh
               geometry={geoms.safetyPanelTop}
               color={CAD_PALETTE.guardPolycarb}
@@ -1122,8 +1253,14 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
           edgeThreshold={EDGE_THRESHOLD.CURVED}
         />
         {[
-          { y: 2.35, color: derived.warnings.length > 0 ? '#94A3B8' : '#10B981' },
-          { y: 2.4, color: derived.warnings.length > 0 ? '#F59E0B' : '#94A3B8' },
+          {
+            y: 2.35,
+            color: serviceAccessMode || derived.warnings.length > 0 ? '#94A3B8' : '#10B981',
+          },
+          {
+            y: 2.4,
+            color: serviceAccessMode || derived.warnings.length > 0 ? '#F59E0B' : '#94A3B8',
+          },
           { y: 2.45, color: '#CBD5E1' },
         ].map((seg, i) => (
           <TechnicalMesh
@@ -1144,6 +1281,58 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
           onSelect={setSelectedSpecId}
         />
       </group>
+
+      {/* ⑨ Ergonomic Operator Mannequin (1.75 m) & Floor-Projected Accessibility Envelopes */}
+      {showOperatorAccess && (
+        <group name="CasePackerOperatorAccessibility" userData={{ excludeFromExport: true }}>
+          <OperatorMannequin3D
+            handles={operatorHandles}
+            position={[-1.52 * flowSign, 0, 1.18]}
+            serviceMode={serviceAccessMode}
+            onSelect={selectHandler(serviceAccessMode ? 'safety-enclosure' : 'blank-magazine')}
+          />
+
+          <AccessibilityZoneFloor3D
+            center={[uLoadCase * flowSign, isSideLoad ? 1.38 : -1.38]}
+            size={[1.36, 0.86]}
+            code="A1"
+            title={lang === 'zh' ? '倾斜纸板仓人工补箱' : 'BLANK MAGAZINE REFILL'}
+            subtitle={
+              lang === 'zh' ? '补箱高 1.06m · 通道 ≥0.95m' : '1.06m LOAD · ≥0.95m AISLE'
+            }
+            tone="changeover"
+            facing={isSideLoad ? 'front' : 'rear'}
+            emphasized={serviceAccessMode}
+            onSelect={selectHandler('blank-magazine')}
+          />
+
+          <AccessibilityZoneFloor3D
+            center={[-1.08 * flowSign, 1.18]}
+            size={[1.56, 0.86]}
+            code="A2"
+            title={lang === 'zh' ? '旋转HMI与前护罩清障' : 'HMI & GUARD ACCESS'}
+            subtitle={
+              lang === 'zh' ? '屏高 1.36m · 升降联锁门' : 'HMI 1.36m · LIFT GUARD'
+            }
+            tone="operator"
+            onSelect={selectHandler('hmi-beacon')}
+          />
+
+          <AccessibilityZoneFloor3D
+            center={[-1.25 * flowSign, -1.54]}
+            size={[1.48, 1.0]}
+            code="M1"
+            title={lang === 'zh' ? '后置运动控制柜检修' : 'REAR CABINET SERVICE'}
+            subtitle={
+              lang === 'zh' ? '净空 ≥1.00m (IEC 60204)' : '≥1.00m IEC 60204-1'
+            }
+            tone="maintenance"
+            facing="rear"
+            emphasized={serviceAccessMode}
+            onSelect={selectHandler('portal-frame')}
+          />
+        </group>
+      )}
 
       {/* Standard 1u = 1m Coupling Ports */}
       {ports.map((port) => (

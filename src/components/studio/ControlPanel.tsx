@@ -621,10 +621,16 @@ const CasePackerSetupTab: React.FC = () => {
 const ViewTabContent: React.FC = () => {
   const equipmentId = useSimulatorStore((s) => s.equipmentId);
   const lang = useSimulatorStore((s) => s.lang);
+  const units = useSimulatorStore((s) => s.units);
   const showSpecPins = useSimulatorStore((s) => s.showSpecPins);
   const setShowSpecPins = useSimulatorStore((s) => s.setShowSpecPins);
   const showPorts = useSimulatorStore((s) => s.showPorts);
   const setShowPorts = useSimulatorStore((s) => s.setShowPorts);
+  const showOperatorAccess = useSimulatorStore((s) => s.showOperatorAccess);
+  const setShowOperatorAccess = useSimulatorStore((s) => s.setShowOperatorAccess);
+  const serviceAccessMode = useSimulatorStore((s) => s.serviceAccessMode);
+  const setServiceAccessMode = useSimulatorStore((s) => s.setServiceAccessMode);
+  const setSelectedSpecId = useSimulatorStore((s) => s.setSelectedSpecId);
 
   const fw = useSimulatorStore((s) => s.flowWrapperParams);
   const updFw = useSimulatorStore((s) => s.updateFlowWrapperParams);
@@ -643,8 +649,178 @@ const ViewTabContent: React.FC = () => {
     else updCp({ explode: pct });
   };
 
+  const accessItems: Array<{
+    code: string;
+    specId: string;
+    title: string;
+    clearance: string;
+    badgeColor: string;
+  }> =
+    equipmentId === 'flow-wrapper'
+      ? [
+          {
+            code: 'A1',
+            specId: 'infeed-conveyor',
+            title: lang === 'zh' ? '进料放料与快拆推指' : 'Infeed & Quick-Lug Access',
+            clearance: `${formatLengthM(0.9, units)} deck · ≥ ${formatLengthM(0.9, units)} aisle`,
+            badgeColor: 'bg-sky-600',
+          },
+          {
+            code: 'A2',
+            specId: 'film-unwind',
+            title: lang === 'zh' ? '胸高上膜与接膜切刀台' : 'Film Roll & Splicing Table',
+            clearance: `${formatLengthM(1.44, units)} chuck · +${formatLengthM(0.48, units)} pull`,
+            badgeColor: 'bg-teal-600',
+          },
+          {
+            code: 'A2+',
+            specId: 'safety-guarding',
+            title: lang === 'zh' ? '鸥翼防护罩上翻清障' : 'Gull-Wing Hood Jam Clear',
+            clearance: `Max H ${formatLengthM(1.92, units)} · STO PLe`,
+            badgeColor: 'bg-teal-600',
+          },
+          {
+            code: 'A3',
+            specId: 'hmi-arm',
+            title: lang === 'zh' ? '270° 旋转HMI与出料抽检' : '270° Swivel HMI & Pack QC',
+            clearance: `HMI ${formatLengthM(1.47, units)} · Deck ${formatLengthM(0.9, units)}`,
+            badgeColor: 'bg-sky-600',
+          },
+          {
+            code: 'M1',
+            specId: 'frame-cabinet',
+            title: lang === 'zh' ? '后置电控柜对开门检修' : 'Rear Servo Cabinet Doors',
+            clearance: `${formatLengthM(0.54, units)} door · ≥ ${formatLengthM(1.0, units)} IEC 60204`,
+            badgeColor: 'bg-amber-600',
+          },
+        ]
+      : equipmentId === 'case-packer'
+        ? [
+            {
+              code: 'A1',
+              specId: 'blank-magazine',
+              title: lang === 'zh' ? '倾斜纸板仓人工补箱' : 'Blank Carton Magazine Refill',
+              clearance: `${formatLengthM(1.06, units)} load · ≥ ${formatLengthM(0.95, units)} aisle`,
+              badgeColor: 'bg-teal-600',
+            },
+            {
+              code: 'A2',
+              specId: 'hmi-beacon',
+              title: lang === 'zh' ? '旋转HMI与前安全门清障' : 'HMI & Front Guard Access',
+              clearance: `HMI ${formatLengthM(1.36, units)} · STO Interlock`,
+              badgeColor: 'bg-sky-600',
+            },
+            {
+              code: 'M1',
+              specId: 'portal-frame',
+              title: lang === 'zh' ? '后置运动控制柜检修' : 'Rear Motion Cabinet Service',
+              clearance: `≥ ${formatLengthM(1.0, units)} IEC 60204-1`,
+              badgeColor: 'bg-amber-600',
+            },
+          ]
+        : [
+            {
+              code: 'A1',
+              specId: 'feed-manifold',
+              title: lang === 'zh' ? '进料螺杆泵定子拔出检修' : 'Feed Pump Stator Pull-Out',
+              clearance: `≥ ${formatLengthM(1.2, units)} axial service`,
+              badgeColor: 'bg-sky-600',
+            },
+            {
+              code: 'M1',
+              specId: 'insulated-shell',
+              title: lang === 'zh' ? 'DN600 侧人孔与爬梯通道' : 'DN600 Manway & Ladder Access',
+              clearance: `≥ ${formatLengthM(1.2, units)} rescue zone`,
+              badgeColor: 'bg-amber-600',
+            },
+            {
+              code: 'A2',
+              specId: 'effluent-gas-skid',
+              title: lang === 'zh' ? '沼气冷凝罐排污与取样' : 'Condensate Drain & Sampling',
+              clearance: `≥ ${formatLengthM(0.9, units)} perimeter`,
+              badgeColor: 'bg-teal-600',
+            },
+          ];
+
   return (
     <div className="space-y-3.5">
+      {/* Ergonomics & Accessibility Card */}
+      <div className="space-y-2 rounded-xl border border-sky-200/90 bg-sky-50/55 p-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-bold tracking-wider text-sky-900 uppercase">
+            {lang === 'zh' ? '人机交互与可达性 (Accessibility)' : 'Operator & Accessibility'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            data-testid="panel-toggle-operator"
+            onClick={() => setShowOperatorAccess(!showOperatorAccess)}
+            className={`rounded-lg border px-2 py-1 text-[10px] font-bold cursor-pointer ${
+              showOperatorAccess
+                ? 'border-sky-600 bg-sky-600 text-white'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-sky-300'
+            }`}
+          >
+            {lang === 'zh'
+              ? showOperatorAccess
+                ? '✓ 操作员与分区'
+                : '显示人机分区'
+              : showOperatorAccess
+                ? '✓ Operator ON'
+                : 'Show Operator'}
+          </button>
+          <button
+            type="button"
+            data-testid="panel-toggle-service-doors"
+            onClick={() => {
+              const next = !serviceAccessMode;
+              setServiceAccessMode(next);
+              if (next && !showOperatorAccess) setShowOperatorAccess(true);
+            }}
+            className={`rounded-lg border px-2 py-1 text-[10px] font-bold cursor-pointer ${
+              serviceAccessMode
+                ? 'border-amber-600 bg-amber-500 text-white'
+                : 'border-slate-200 bg-white text-slate-700 hover:border-amber-400'
+            }`}
+          >
+            {lang === 'zh'
+              ? serviceAccessMode
+                ? '✓ 护罩/柜门已开'
+                : '打开护罩/检修门'
+              : serviceAccessMode
+                ? '✓ Doors Open'
+                : 'Open Guards/Doors'}
+          </button>
+        </div>
+
+        <div className="space-y-1 pt-0.5">
+          {accessItems.map((item) => (
+            <button
+              key={item.code}
+              type="button"
+              onClick={() => setSelectedSpecId(item.specId)}
+              className="flex w-full items-start gap-1.5 rounded-lg border border-slate-200/80 bg-white/90 px-2 py-1.5 text-left transition-colors hover:border-sky-400 cursor-pointer"
+            >
+              <span
+                className={`mt-0.5 shrink-0 rounded px-1 py-0.5 font-mono text-[9px] font-extrabold text-white ${item.badgeColor}`}
+              >
+                {item.code}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[10px] font-bold text-slate-800">
+                  {item.title}
+                </span>
+                <span className="block truncate font-mono text-[9px] text-slate-500">
+                  {item.clearance}
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="space-y-2.5 rounded-xl border border-slate-200/80 bg-slate-50/60 p-2.5">
         <div className="flex items-center justify-between gap-1">
           <span className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">
