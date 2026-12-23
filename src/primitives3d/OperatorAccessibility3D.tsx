@@ -76,7 +76,7 @@ export const OperatorMannequin3D: React.FC<OperatorMannequin3DProps> = ({
       ref={handles?.root}
       position={position}
       rotation={[0, rotationY, 0]}
-      userData={{ excludeFromExport: true }}
+      userData={{ excludeFromExport: true, isOperatorMannequin: true }}
     >
       {/* Pelvis */}
       <TechnicalMesh
@@ -424,7 +424,7 @@ export const AccessibilityZoneFloor3D: React.FC<AccessibilityZoneFloor3DProps> =
       position={[center[0], 0.003, center[1]]}
       rotation={[-Math.PI / 2, 0, facing === 'rear' ? Math.PI : 0]}
       renderOrder={RENDER_ORDER.OPAQUE + 1}
-      userData={{ excludeFromExport: true }}
+      userData={{ isClearanceZone: true }}
       onClick={
         onSelect
           ? (e) => {

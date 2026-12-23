@@ -1468,7 +1468,7 @@ export const FlowWrapperScene: React.FC<FlowWrapperSceneProps> = ({ params }) =>
 
       {/* ⑩ Ergonomic Operator Mannequin (1.75 m) & Floor-Projected Accessibility Envelopes */}
       {showOperatorAccess && (
-        <group name="FlowWrapperOperatorAccessibility" userData={{ excludeFromExport: true }}>
+        <group name="FlowWrapperOperatorAccessibility">
           <OperatorMannequin3D
             handles={operatorHandles}
             position={[-1.28 * flowSign, 0, railZ + 0.48]}

@@ -10,6 +10,7 @@ export interface StudioDictionary {
   shareSnapshot: string;
   shareCopied: string;
   exportFourView: string;
+  exportMenu: string;
   exportingSheet: string;
   presentationMode: string;
   exitPresentation: string;
@@ -44,6 +45,25 @@ export interface StudioDictionary {
   solvedBadge: string;
   scaleBadge: string;
   close: string;
+  copySpecMd: string;
+  copyExcelTsv: string;
+  copied: string;
+  copyCard: string;
+  compareSnapshots: string;
+  slideWhitePng: string;
+  slideTransparentPng: string;
+  exportDxf: string;
+  includeClearanceZones: string;
+  projectMetaTitle: string;
+  projectNameLabel: string;
+  equipmentTagLabel: string;
+  preparedByLabel: string;
+  hygienicProfileTitle: string;
+  basisAssumptionsTitle: string;
+  romUtilitiesTitle: string;
+  romBadge: string;
+  sendToCasePacker: string;
+  serviceEnvelopeLabel: string;
 }
 
 export const UI_STRINGS: Record<Language, StudioDictionary> = {
@@ -52,7 +72,8 @@ export const UI_STRINGS: Record<Language, StudioDictionary> = {
     appSubtitle: '3D CAD Process & Packaging Engineering Studio',
     shareSnapshot: 'Share URL',
     shareCopied: 'URL Copied',
-    exportFourView: 'Export 4-View',
+    exportFourView: '4-View CAD Sheet (PNG)',
+    exportMenu: 'Export',
     exportingSheet: 'Rendering...',
     presentationMode: 'Present',
     exitPresentation: 'Exit Present',
@@ -63,7 +84,7 @@ export const UI_STRINGS: Record<Language, StudioDictionary> = {
     explodeLabel: 'Exploded View',
     guardOpacityLabel: 'Safety Guard Opacity',
     showSpecPins: '3D Spec Callout Pins',
-    showPorts: 'Standard Line Ports (1u=1m)',
+    showPorts: 'Line Tie-In Ports',
     resetDefaults: 'Reset Parameters',
     play: 'Play',
     pause: 'Pause',
@@ -78,33 +99,53 @@ export const UI_STRINGS: Record<Language, StudioDictionary> = {
     materialLabel: 'Construction Material',
     functionLabel: 'Mechanical / Process Function',
     watchoutLabel: 'Engineering Watchout',
-    portsSectionTitle: 'Line Coupling Ports (1u = 1m)',
+    portsSectionTitle: 'Line Tie-In Ports',
     warningsTitle: 'Engineering Advisories',
     nominalOperation: 'Within Nominal Window',
     viewCubeHeader: '14-View CAD Navigator',
     facesGroup: '6 Ortho Faces',
     cornersGroup: '8 Iso Corners',
     solvedBadge: 'Auto-Solved',
-    scaleBadge: 'Scale 1u = 1.00 m',
+    scaleBadge: 'Scale 1:1',
     close: 'Close',
+    copySpecMd: 'Copy Spec (MD)',
+    copyExcelTsv: 'Copy Excel (TSV)',
+    copied: 'Copied',
+    copyCard: 'Copy',
+    compareSnapshots: 'Compare',
+    slideWhitePng: 'Slide PNG (White BG)',
+    slideTransparentPng: 'Slide PNG (Transparent)',
+    exportDxf: '2D Footprint (DXF 1:1)',
+    includeClearanceZones: 'Include clearance zones in 4-View',
+    projectMetaTitle: 'Title Block Info (Optional)',
+    projectNameLabel: 'Project / Plant',
+    equipmentTagLabel: 'Equipment Tag',
+    preparedByLabel: 'Prepared By',
+    hygienicProfileTitle: 'Hygienic Environment',
+    basisAssumptionsTitle: 'Basis & Assumptions',
+    romUtilitiesTitle: 'Preliminary Utilities & Load',
+    romBadge: 'ROM Est.',
+    sendToCasePacker: 'Send to Downstream Case Packer →',
+    serviceEnvelopeLabel: 'Total Service Envelope',
   },
   zh: {
     appTitle: 'Process-Simulator',
     appSubtitle: '3D 工程技术插画工艺与包装仿真工作台',
     shareSnapshot: '分享快照链接',
-    shareCopied: '已复制参数快照链接',
-    exportFourView: '导出四视图工程图',
-    exportingSheet: '正在合成四视图...',
+    shareCopied: '已复制链接',
+    exportFourView: '四视图工程图 (PNG)',
+    exportMenu: '导出',
+    exportingSheet: '正在渲染...',
     presentationMode: '演示模式',
     exitPresentation: '退出演示',
     presetsTitle: '行业典型预设',
-    solverTitle: '正/反向选型模式 (Solver)',
+    solverTitle: '正/反向选型模式',
     parametersTitle: '工艺与产品几何参数',
     visualizationTitle: '透明剖视与爆炸拆解',
-    explodeLabel: '爆炸拆解度 (Explode)',
+    explodeLabel: '爆炸拆解度',
     guardOpacityLabel: '联锁防护罩不透明度',
     showSpecPins: '3D 规格引线标号',
-    showPorts: '标准产线接口 (1u=1m)',
+    showPorts: '产线对接端口',
     resetDefaults: '恢复默认参数',
     play: '运行',
     pause: '暂停',
@@ -119,14 +160,33 @@ export const UI_STRINGS: Record<Language, StudioDictionary> = {
     materialLabel: '主体材质与表面标准',
     functionLabel: '机械 / 工艺职能',
     watchoutLabel: '工程选型沟通误区',
-    portsSectionTitle: '标准产线对接端口 (1u = 1m)',
+    portsSectionTitle: '产线对接端口',
     warningsTitle: '工程边界软提示',
     nominalOperation: '处于推荐工况区间',
     viewCubeHeader: '14 视角 CAD 导航仪',
     facesGroup: '6 正交面',
     cornersGroup: '8 等轴测角',
     solvedBadge: '自动反推',
-    scaleBadge: '比例 1u = 1.00 m',
+    scaleBadge: '比例 1:1',
     close: '关闭',
+    copySpecMd: '复制规格 (MD)',
+    copyExcelTsv: '复制表格 (TSV)',
+    copied: '已复制',
+    copyCard: '复制',
+    compareSnapshots: '方案对比',
+    slideWhitePng: '演示截图 (白底 PNG)',
+    slideTransparentPng: '演示截图 (透明 PNG)',
+    exportDxf: '2D 平面图块 (DXF 1:1)',
+    includeClearanceZones: '四视图含检修安全通道',
+    projectMetaTitle: '图框信息（可选）',
+    projectNameLabel: '项目 / 车间名称',
+    equipmentTagLabel: '设备位号 (Tag)',
+    preparedByLabel: '编制人',
+    hygienicProfileTitle: '车间卫生与防护等级',
+    basisAssumptionsTitle: '计算基准与假设参数',
+    romUtilitiesTitle: '估算公用工程与载荷',
+    romBadge: '初估 ROM',
+    sendToCasePacker: '同步参数至下游自动装箱机 →',
+    serviceEnvelopeLabel: '含通道总占地包络',
   },
 };

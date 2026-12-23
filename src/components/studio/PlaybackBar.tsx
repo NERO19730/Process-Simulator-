@@ -1,11 +1,11 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   ArrowLeftRight,
-  BoxSelect,
   DoorOpen,
   GitCommitHorizontal,
   Layers,
   MapPin,
+  Minimize2,
   Pause,
   Play,
   RotateCcw,
@@ -29,8 +29,8 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ flowDirection }) => {
   const setPlaybackSpeed = useSimulatorStore((s) => s.setPlaybackSpeed);
   const zeroPhase = useSimulatorStore((s) => s.zeroPhase);
   const setActiveFlowDirection = useSimulatorStore((s) => s.setActiveFlowDirection);
-  const projection = useSimulatorStore((s) => s.projection);
-  const toggleProjection = useSimulatorStore((s) => s.toggleProjection);
+  const presentationMode = useSimulatorStore((s) => s.presentationMode);
+  const setPresentationMode = useSimulatorStore((s) => s.setPresentationMode);
   const showSpecPins = useSimulatorStore((s) => s.showSpecPins);
   const setShowSpecPins = useSimulatorStore((s) => s.setShowSpecPins);
   const showPorts = useSimulatorStore((s) => s.showPorts);
@@ -47,8 +47,101 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ flowDirection }) => {
     return s.casePackerParams.explode;
   });
 
+  // Keyboard shortcuts: Space toggles Play/Pause, Escape exits Presentation Mode
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlaying();
+      } else if (e.code === 'Escape' && presentationMode) {
+        setPresentationMode(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [togglePlaying, presentationMode, setPresentationMode]);
+
   const ui = UI_STRINGS[lang];
   const isExploded = activeExplode > 0;
+
+  // Slim presenter dock when in Presentation Mode
+  if (presentationMode) {
+    return (
+      <div
+        data-testid="playback-bar"
+        className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-slate-300/80 bg-white/92 px-3 py-1.5 shadow-lg backdrop-blur-md"
+      >
+        <button
+          type="button"
+          data-testid="play-pause-btn"
+          onClick={togglePlaying}
+          className="flex items-center gap-1 rounded-full bg-slate-900 px-3 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 cursor-pointer"
+        >
+          {isPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+          <span>{isPlaying ? ui.pause : ui.play}</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="dock-toggle-access"
+          onClick={() => setShowOperatorAccess(!showOperatorAccess)}
+          className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+            showOperatorAccess
+              ? 'border-sky-500 bg-sky-50 text-sky-800'
+              : 'border-slate-200 bg-white text-slate-600'
+          }`}
+        >
+          <UserCheck className="h-3 w-3" />
+          <span>{lang === 'zh' ? '人机' : 'Access'}</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="dock-toggle-service-doors"
+          onClick={() => {
+            const next = !serviceAccessMode;
+            setServiceAccessMode(next);
+            if (next && !showOperatorAccess) setShowOperatorAccess(true);
+          }}
+          className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+            serviceAccessMode
+              ? 'border-amber-500 bg-amber-50 text-amber-800'
+              : 'border-slate-200 bg-white text-slate-600'
+          }`}
+        >
+          <DoorOpen className="h-3 w-3" />
+          <span>{lang === 'zh' ? '检修门' : 'Doors'}</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="dock-toggle-explode"
+          onClick={() => setActiveExplode(getActiveExplode() > 0 ? 0 : 100)}
+          className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+            isExploded
+              ? 'border-amber-500 bg-amber-50 text-amber-800'
+              : 'border-slate-200 bg-white text-slate-600'
+          }`}
+        >
+          <Layers className="h-3 w-3" />
+          <span>{isExploded ? `${activeExplode}%` : lang === 'zh' ? '爆炸' : 'Explode'}</span>
+        </button>
+
+        <div className="mx-0.5 h-4 w-px bg-slate-200" />
+
+        <button
+          type="button"
+          onClick={() => setPresentationMode(false)}
+          className="flex items-center gap-1 rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-600 cursor-pointer"
+        >
+          <Minimize2 className="h-3 w-3" />
+          <span>{ui.exitPresentation}</span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -108,7 +201,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ flowDirection }) => {
 
       <div className="mx-0.5 h-4 w-px bg-slate-200" />
 
-      {/* Operator & Accessibility Zones + Open Guards/Doors */}
+      {/* Single-source-of-truth Overlay & Access Toggles (deduplicated from ControlPanel View tab) */}
       <button
         type="button"
         data-testid="dock-toggle-access"
@@ -149,7 +242,6 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ flowDirection }) => {
         <span>{lang === 'zh' ? '检修门' : 'Doors'}</span>
       </button>
 
-      {/* Quick Annotation & Explode Toggles */}
       <button
         type="button"
         data-testid="dock-toggle-pins"
@@ -193,19 +285,6 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ flowDirection }) => {
       >
         <Layers className="h-3 w-3" />
         <span>{isExploded ? `${activeExplode}%` : lang === 'zh' ? '爆炸' : 'Explode'}</span>
-      </button>
-
-      <div className="mx-0.5 h-4 w-px bg-slate-200" />
-
-      {/* Persp / Ortho */}
-      <button
-        type="button"
-        data-testid="playback-toggle-projection"
-        onClick={toggleProjection}
-        className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-sky-400 hover:bg-sky-50 cursor-pointer"
-      >
-        <BoxSelect className="h-3 w-3 text-slate-500" />
-        <span>{projection === 'perspective' ? ui.perspective : ui.orthographic}</span>
       </button>
     </div>
   );

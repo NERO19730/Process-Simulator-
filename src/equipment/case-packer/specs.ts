@@ -171,7 +171,7 @@ export const CASE_PACKER_SPECS: readonly SubassemblySpec[] = [
     keySpecs: [
       {
         label: { en: 'Port Media', zh: '标准输出介质' },
-        value: { en: 'sealed_case @ 0.90 m deck datum', zh: 'sealed_case（0.90 m 标准接口标高）' },
+        value: { en: 'Sealed Master Carton @ 900 mm discharge elevation', zh: '已封口成品外箱（900 mm 标准输送标高）' },
       },
     ],
     commonPitfall: {

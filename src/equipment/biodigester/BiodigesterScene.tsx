@@ -998,7 +998,7 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
 
       {/* ⑨ 1.75 m Ergonomic Human Scale Reference & Plant Maintenance Accessibility Zones */}
       {showOperatorAccess && (
-        <group name="BiodigesterOperatorAccessibility" userData={{ excludeFromExport: true }}>
+        <group name="BiodigesterOperatorAccessibility">
           <OperatorMannequin3D
             position={
               serviceAccessMode

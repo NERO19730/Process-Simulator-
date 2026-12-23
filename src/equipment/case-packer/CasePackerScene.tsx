@@ -1284,7 +1284,7 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
 
       {/* ⑨ Ergonomic Operator Mannequin (1.75 m) & Floor-Projected Accessibility Envelopes */}
       {showOperatorAccess && (
-        <group name="CasePackerOperatorAccessibility" userData={{ excludeFromExport: true }}>
+        <group name="CasePackerOperatorAccessibility">
           <OperatorMannequin3D
             handles={operatorHandles}
             position={[-1.52 * flowSign, 0, 1.18]}

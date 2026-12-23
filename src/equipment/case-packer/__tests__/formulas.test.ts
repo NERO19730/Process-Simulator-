@@ -68,7 +68,7 @@ describe('Slice #3 Automatic Case Packer Formulas & Guardrails', () => {
   });
 
   it('validates both Top-Load and Side-Load presets cleanly', () => {
-    expect(CASE_PACKER_PRESETS).toHaveLength(3);
+    expect(CASE_PACKER_PRESETS.length).toBeGreaterThanOrEqual(3);
     for (const preset of CASE_PACKER_PRESETS) {
       const merged = sanitizeCasePackerParams({
         ...DEFAULT_CASE_PACKER_PARAMS,

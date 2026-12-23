@@ -49,8 +49,8 @@ export const BIODIGESTER_SPECS: readonly SubassemblySpec[] = [
       zh: '气液交界腐蚀区 AISI 316L 不锈钢 + 罐体 120 mm 岩棉保温与压型铝镁锰外护板',
     },
     functionSummary: {
-      en: 'Gas-tight anaerobic reactor vessel rendered via parametric LatheGeometry thetaLength + solid radial Cap Meshes to reveal true wall thickness without hollow paper artifacts.',
-      zh: '全气密厌氧反应容器；采用参数化 thetaLength 与实心径向壁厚封板 (Cap Mesh) 呈现真实保温壁厚结构。',
+      en: 'Gas-tight thermally insulated anaerobic reactor vessel with 120 mm mineral-wool jacketing and corrosion-resistant upper headspace ring.',
+      zh: '全气密双壁保温厌氧反应容器，外覆 120 mm 岩棉隔热层，上部气相波动区强化耐腐配置。',
     },
     keySpecs: [
       {
@@ -171,7 +171,7 @@ export const BIODIGESTER_SPECS: readonly SubassemblySpec[] = [
     keySpecs: [
       {
         label: { en: 'Coupling Datum', zh: '进料法兰标高' },
-        value: { en: '0.90 m centerline (1u = 1m standard)', zh: '0.90 m 标准中心标高' },
+        value: { en: '0.90 m centerline (standard plant datum)', zh: '0.90 m 标准中心标高' },
       },
     ],
     commonPitfall: {

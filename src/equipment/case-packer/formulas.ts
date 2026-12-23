@@ -1,8 +1,16 @@
-import type { MetricCardData, SoftWarning } from '../../core/types';
+import type {
+  AssumptionSummaryItem,
+  MetricCardData,
+  SoftWarning,
+  UtilityEstimateItem,
+} from '../../core/types';
 import {
+  formatAirFlowNlMin,
+  formatElecKw,
   formatEnvelopeM,
   formatLengthMm,
   formatNumber,
+  formatWeightKg,
 } from '../../core/units';
 import { getCasePackerEnvelope, type CasePackerParams } from './schema';
 
@@ -20,6 +28,13 @@ export interface CasePackerDerivedMetrics {
   caseInnerHeightMm: number;
   effectiveShiftCases: number;
   effectiveShiftPacks: number;
+  estElectricalKw: number;
+  estAirNlMin: number;
+  estDryWeightKg: number;
+  magazineRefillIntervalMin: number;
+  magazineRefillsPerShift: number;
+  utilities: UtilityEstimateItem[];
+  assumptions: AssumptionSummaryItem[];
   warnings: SoftWarning[];
   cards: MetricCardData[];
 }
@@ -29,6 +44,9 @@ export function calculateCasePackerMetrics(
 ): CasePackerDerivedMetrics {
   const packsPerCase = Math.max(1, params.colsC * params.rowsR * params.layersL);
   const eta = Math.max(0.5, Math.min(1.0, params.efficiencyPct / 100));
+  const shiftHours = Math.max(4, Math.min(24, params.shiftHours ?? 8));
+  const clearanceMm = Math.max(2, Math.min(20, params.cartonClearanceMm ?? CARTON_CLEARANCE_MM));
+  const magazineCapacity = Math.max(80, Math.min(400, params.magazineCapacityBlanks ?? 180));
 
   let rawSolvedPacksPerMin = params.infeedPacksPerMin;
   let effectivePacksPerMin = params.infeedPacksPerMin;
@@ -45,12 +63,68 @@ export function calculateCasePackerMetrics(
 
   const cycleTimeSec = 60 / Math.max(0.5, effectiveCasesPerMin);
 
-  const caseInnerLengthMm = params.colsC * params.packLength + CARTON_CLEARANCE_MM;
-  const caseInnerWidthMm = params.rowsR * params.packWidth + CARTON_CLEARANCE_MM;
-  const caseInnerHeightMm = params.layersL * params.packHeight + CARTON_CLEARANCE_MM;
+  const caseInnerLengthMm = params.colsC * params.packLength + clearanceMm;
+  const caseInnerWidthMm = params.rowsR * params.packWidth + clearanceMm;
+  const caseInnerHeightMm = params.layersL * params.packHeight + clearanceMm;
 
-  const effectiveShiftCases = Math.round(effectiveCasesPerMin * 60 * 8 * eta);
+  const effectiveShiftCases = Math.round(effectiveCasesPerMin * 60 * shiftHours * eta);
   const effectiveShiftPacks = effectiveShiftCases * packsPerCase;
+
+  // ROM Utilities, Machine Weight & Magazine Refill Cadence
+  const estElectricalKw = Number(
+    ((params.loadStyle === 'topLoad' ? 6.2 : 5.4) + (effectiveCasesPerMin / 25) * 2.8).toFixed(1),
+  );
+  const estAirNlMin = Math.round(
+    (params.loadStyle === 'topLoad' ? 260 : 140) +
+      effectiveCasesPerMin * (params.loadStyle === 'topLoad' ? 14 : 7),
+  );
+  const estDryWeightKg = params.loadStyle === 'topLoad' ? 2450 : 2100;
+  const magazineRefillIntervalMin = Number(
+    (magazineCapacity / Math.max(0.5, effectiveCasesPerMin)).toFixed(1),
+  );
+  const magazineRefillsPerShift = Math.ceil(effectiveShiftCases / magazineCapacity);
+
+  const utilities: UtilityEstimateItem[] = [
+    {
+      id: 'electrical',
+      label: { en: 'Connected Power', zh: '装机参考电功率' },
+      metricValue: formatElecKw(estElectricalKw, 'metric'),
+      imperialValue: formatElecKw(estElectricalKw, 'imperial'),
+      basisNote: { en: '380–480V / 3Ph / 50–60Hz', zh: '380–480V / 三相 / 50–60Hz' },
+    },
+    {
+      id: 'compressed-air',
+      label: { en: 'Compressed Air (@6 bar)', zh: '压缩空气耗量 (@6 bar)' },
+      metricValue: formatAirFlowNlMin(estAirNlMin, 'metric'),
+      imperialValue: formatAirFlowNlMin(estAirNlMin, 'imperial'),
+      basisNote: {
+        en: params.loadStyle === 'topLoad' ? 'Includes vacuum gantry cups' : 'Carton erector + pusher',
+        zh: params.loadStyle === 'topLoad' ? '含顶装真空吸盘发生器耗气' : '含对吸开箱与气动定位',
+      },
+    },
+    {
+      id: 'weight',
+      label: { en: 'Est. Dry Weight', zh: '估算设备空重' },
+      metricValue: formatWeightKg(estDryWeightKg, 'metric'),
+      imperialValue: formatWeightKg(estDryWeightKg, 'imperial'),
+      basisNote: { en: 'Welded tubular steel portal', zh: '满焊重载门式机架基准' },
+    },
+    {
+      id: 'magazine-refill',
+      label: { en: `Blank Refill / ${shiftHours}h Shift`, zh: `补纸频次 / ${shiftHours}h 班` },
+      metricValue: `~${magazineRefillIntervalMin} min (${magazineRefillsPerShift}×/shift)`,
+      imperialValue: `~${magazineRefillIntervalMin} min (${magazineRefillsPerShift}×/shift)`,
+      basisNote: { en: `${magazineCapacity} blanks/magazine`, zh: `纸坯库容量 ${magazineCapacity} 张` },
+    },
+  ];
+
+  const assumptions: AssumptionSummaryItem[] = [
+    { label: { en: 'Shift Duration', zh: '班次时长' }, value: `${shiftHours} h` },
+    { label: { en: 'Carton Inner Clearance', zh: '入箱单向预留间隙' }, value: `${clearanceMm} mm` },
+    { label: { en: 'Magazine Capacity', zh: '纸板库容量' }, value: `${magazineCapacity} blanks` },
+    { label: { en: 'Efficiency (OEE)', zh: '综合效率 (OEE)' }, value: `${params.efficiencyPct}%` },
+    { label: { en: 'Corrugated Wall (Est.)', zh: '瓦楞纸板单壁厚' }, value: `${CORRUGATED_WALL_MM} mm (B/C-flute)` },
+  ];
 
   const warnings: SoftWarning[] = [];
 
@@ -133,7 +207,7 @@ export function calculateCasePackerMetrics(
     },
     {
       id: 'shift-cases',
-      label: { en: '8h Effective Shift', zh: '8小时有效出箱量' },
+      label: { en: `${shiftHours}h Effective Shift`, zh: `${shiftHours}小时有效出箱量` },
       metricValue: `${formatNumber(effectiveShiftCases)} cases`,
       imperialValue: `${formatNumber(effectiveShiftCases)} cases`,
       sublabel: {
@@ -147,12 +221,12 @@ export function calculateCasePackerMetrics(
       metricValue: `${caseInnerLengthMm}×${caseInnerWidthMm}×${caseInnerHeightMm} mm`,
       imperialValue: `${(caseInnerLengthMm / 25.4).toFixed(1)}×${(caseInnerWidthMm / 25.4).toFixed(1)}×${(caseInnerHeightMm / 25.4).toFixed(1)} in`,
       sublabel: {
-        en: `Clearance +${CARTON_CLEARANCE_MM} mm`,
-        zh: `含入箱间隙 +${CARTON_CLEARANCE_MM} mm`,
+        en: `Clearance +${clearanceMm} mm`,
+        zh: `含入箱间隙 +${clearanceMm} mm`,
       },
       imperialSublabel: {
-        en: `Clearance +${formatLengthMm(CARTON_CLEARANCE_MM, 'imperial')}`,
-        zh: `含入箱间隙 +${formatLengthMm(CARTON_CLEARANCE_MM, 'imperial')}`,
+        en: `Clearance +${formatLengthMm(clearanceMm, 'imperial')}`,
+        zh: `含入箱间隙 +${formatLengthMm(clearanceMm, 'imperial')}`,
       },
     },
     {
@@ -197,6 +271,13 @@ export function calculateCasePackerMetrics(
     caseInnerHeightMm,
     effectiveShiftCases,
     effectiveShiftPacks,
+    estElectricalKw,
+    estAirNlMin,
+    estDryWeightKg,
+    magazineRefillIntervalMin,
+    magazineRefillsPerShift,
+    utilities,
+    assumptions,
     warnings,
     cards,
   };

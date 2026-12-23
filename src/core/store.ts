@@ -1,9 +1,13 @@
 import { create } from 'zustand';
 import type {
+  BilingualText,
   CameraProjection,
   EquipmentId,
   FlowDirection,
+  HygienicProfile,
   Language,
+  PinnedSnapshot,
+  ProjectMeta,
   UnitSystem,
   ViewPresetId,
 } from './types';
@@ -14,6 +18,7 @@ import {
   sanitizeFlowWrapperParams,
   type FlowWrapperParams,
 } from '../equipment/flow-wrapper/schema';
+import { calculateFlowWrapperMetrics } from '../equipment/flow-wrapper/formulas';
 import {
   DEFAULT_BIODIGESTER_PARAMS,
   sanitizeBiodigesterParams,
@@ -27,8 +32,39 @@ import {
 
 export type DrawerTab = 'setup' | 'view' | 'specs';
 
+const PROJECT_META_KEY = 'process-simulator:projectMeta';
+const SNAPSHOTS_KEY = 'process-simulator:snapshots';
+const MAX_SNAPSHOTS = 4;
+
+const DEFAULT_PROJECT_META: ProjectMeta = {
+  projectName: '',
+  equipmentTag: '',
+  preparedBy: '',
+};
+
+function readStorage<T>(key: string, fallback: T): T {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStorage<T>(key: string, value: T): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota or sandbox restrictions
+  }
+}
+
 export interface SimulatorStoreState {
   equipmentId: EquipmentId;
+  hygienicProfile: HygienicProfile;
   lang: Language;
   units: UnitSystem;
   projection: CameraProjection;
@@ -41,15 +77,21 @@ export interface SimulatorStoreState {
   showPorts: boolean;
   showOperatorAccess: boolean;
   serviceAccessMode: boolean;
+  includeClearanceInExport: boolean;
   drawerOpen: boolean;
   activeDrawerTab: DrawerTab;
   selectedSpecId: string | null;
+  projectMeta: ProjectMeta;
+  pinnedSnapshots: PinnedSnapshot[];
+  compareModalOpen: boolean;
+  lineSyncNotice: BilingualText | null;
 
   flowWrapperParams: FlowWrapperParams;
   biodigesterParams: BiodigesterParams;
   casePackerParams: CasePackerParams;
 
   setEquipmentId: (id: EquipmentId) => void;
+  setHygienicProfile: (profile: HygienicProfile) => void;
   setLang: (lang: Language) => void;
   setUnits: (units: UnitSystem) => void;
   setProjection: (projection: CameraProjection) => void;
@@ -64,10 +106,18 @@ export interface SimulatorStoreState {
   setShowPorts: (visible: boolean) => void;
   setShowOperatorAccess: (visible: boolean) => void;
   setServiceAccessMode: (enabled: boolean) => void;
+  setIncludeClearanceInExport: (include: boolean) => void;
   setDrawerOpen: (open: boolean) => void;
   toggleDrawerOpen: () => void;
   setActiveDrawerTab: (tab: DrawerTab) => void;
   setSelectedSpecId: (specId: string | null) => void;
+  updateProjectMeta: (patch: Partial<ProjectMeta>) => void;
+  pinCurrentSnapshot: (snapshot: PinnedSnapshot) => void;
+  removePinnedSnapshot: (id: string) => void;
+  loadPinnedSnapshot: (id: string) => void;
+  setCompareModalOpen: (open: boolean) => void;
+  clearLineSyncNotice: () => void;
+  sendFlowWrapperToCasePacker: () => void;
 
   updateFlowWrapperParams: (patch: Partial<FlowWrapperParams>) => void;
   updateBiodigesterParams: (patch: Partial<BiodigesterParams>) => void;
@@ -84,6 +134,7 @@ const initialUrl =
 
 export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
   equipmentId: initialUrl.equipmentId ?? 'flow-wrapper',
+  hygienicProfile: initialUrl.hygienicProfile ?? 'dry-food',
   lang: initialUrl.lang ?? 'en',
   units: initialUrl.units ?? 'metric',
   projection: initialUrl.projection ?? 'perspective',
@@ -96,9 +147,17 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
   showPorts: false,
   showOperatorAccess: true,
   serviceAccessMode: false,
+  includeClearanceInExport: true,
   drawerOpen: true,
   activeDrawerTab: 'setup',
   selectedSpecId: null,
+  projectMeta: {
+    ...DEFAULT_PROJECT_META,
+    ...readStorage<Partial<ProjectMeta>>(PROJECT_META_KEY, DEFAULT_PROJECT_META),
+  },
+  pinnedSnapshots: readStorage<PinnedSnapshot[]>(SNAPSHOTS_KEY, []).slice(0, MAX_SNAPSHOTS),
+  compareModalOpen: false,
+  lineSyncNotice: null,
 
   flowWrapperParams: initialUrl.flowWrapperParams ?? DEFAULT_FLOW_WRAPPER_PARAMS,
   biodigesterParams: initialUrl.biodigesterParams ?? DEFAULT_BIODIGESTER_PARAMS,
@@ -108,9 +167,11 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
     set((s) => ({
       equipmentId: id,
       selectedSpecId: null,
+      lineSyncNotice: null,
       viewSnapNonce: s.viewSnapNonce + 1,
     })),
 
+  setHygienicProfile: (hygienicProfile) => set({ hygienicProfile }),
   setLang: (lang) => set({ lang }),
   setUnits: (units) => set({ units }),
   setProjection: (projection) => set({ projection }),
@@ -137,10 +198,101 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
   setShowPorts: (showPorts) => set({ showPorts }),
   setShowOperatorAccess: (showOperatorAccess) => set({ showOperatorAccess }),
   setServiceAccessMode: (serviceAccessMode) => set({ serviceAccessMode }),
+  setIncludeClearanceInExport: (includeClearanceInExport) => set({ includeClearanceInExport }),
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
   toggleDrawerOpen: () => set((s) => ({ drawerOpen: !s.drawerOpen })),
   setActiveDrawerTab: (activeDrawerTab) => set({ activeDrawerTab }),
   setSelectedSpecId: (selectedSpecId) => set({ selectedSpecId }),
+
+  updateProjectMeta: (patch) =>
+    set((s) => {
+      const next = { ...s.projectMeta, ...patch };
+      writeStorage(PROJECT_META_KEY, next);
+      return { projectMeta: next };
+    }),
+
+  pinCurrentSnapshot: (snapshot) =>
+    set((s) => {
+      const next = [snapshot, ...s.pinnedSnapshots].slice(0, MAX_SNAPSHOTS);
+      writeStorage(SNAPSHOTS_KEY, next);
+      return { pinnedSnapshots: next };
+    }),
+
+  removePinnedSnapshot: (id) =>
+    set((s) => {
+      const next = s.pinnedSnapshots.filter((item) => item.id !== id);
+      writeStorage(SNAPSHOTS_KEY, next);
+      return { pinnedSnapshots: next };
+    }),
+
+  loadPinnedSnapshot: (id) =>
+    set((s) => {
+      const target = s.pinnedSnapshots.find((item) => item.id === id);
+      if (!target) return s;
+      const basePatch = {
+        equipmentId: target.equipmentId,
+        hygienicProfile: target.hygienicProfile,
+        selectedSpecId: null,
+        lineSyncNotice: null,
+        viewSnapNonce: s.viewSnapNonce + 1,
+        compareModalOpen: false,
+      };
+      if (target.equipmentId === 'flow-wrapper') {
+        return {
+          ...basePatch,
+          flowWrapperParams: sanitizeFlowWrapperParams(
+            target.params as Partial<Record<keyof FlowWrapperParams, unknown>>,
+          ),
+        };
+      }
+      if (target.equipmentId === 'biodigester') {
+        return {
+          ...basePatch,
+          biodigesterParams: sanitizeBiodigesterParams(
+            target.params as Partial<Record<keyof BiodigesterParams, unknown>>,
+          ),
+        };
+      }
+      return {
+        ...basePatch,
+        casePackerParams: sanitizeCasePackerParams(
+          target.params as Partial<Record<keyof CasePackerParams, unknown>>,
+        ),
+      };
+    }),
+
+  setCompareModalOpen: (compareModalOpen) => set({ compareModalOpen }),
+  clearLineSyncNotice: () => set({ lineSyncNotice: null }),
+
+  sendFlowWrapperToCasePacker: () =>
+    set((s) => {
+      const fw = s.flowWrapperParams;
+      const fwDerived = calculateFlowWrapperMetrics(fw);
+      const wrappedLengthMm = Math.round(fw.productLength + 2 * (fw.endSealMm ?? 15));
+      const nextCasePacker = sanitizeCasePackerParams({
+        ...s.casePackerParams,
+        solverMode: 'byPackInfeed',
+        flowDirection: fw.flowDirection,
+        infeedPacksPerMin: Math.round(fwDerived.effectiveSpeedPpm),
+        packLength: wrappedLengthMm,
+        packWidth: Math.round(fw.productWidth),
+        packHeight: Math.round(fw.productHeight),
+        efficiencyPct: fw.efficiencyPct,
+        shiftHours: fw.shiftHours,
+      });
+
+      return {
+        equipmentId: 'case-packer',
+        selectedSpecId: null,
+        activeDrawerTab: 'setup',
+        viewSnapNonce: s.viewSnapNonce + 1,
+        casePackerParams: nextCasePacker,
+        lineSyncNotice: {
+          en: `Synced from Flow Wrapper: ${nextCasePacker.infeedPacksPerMin} ppm · ${nextCasePacker.packLength}×${nextCasePacker.packWidth}×${nextCasePacker.packHeight} mm (${nextCasePacker.flowDirection === 'L2R' ? 'L→R' : 'R→L'})`,
+          zh: `已从枕式包装机同步：${nextCasePacker.infeedPacksPerMin} 包/分 · ${nextCasePacker.packLength}×${nextCasePacker.packWidth}×${nextCasePacker.packHeight} mm (${nextCasePacker.flowDirection === 'L2R' ? '左→右' : '右→左'})`,
+        },
+      };
+    }),
 
   updateFlowWrapperParams: (patch) =>
     set((s) => ({
@@ -259,6 +411,7 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
 
     const query = serializeUrlSnapshot({
       equipmentId: s.equipmentId,
+      hygienicProfile: s.hygienicProfile,
       lang: s.lang,
       units: s.units,
       projection: s.projection,

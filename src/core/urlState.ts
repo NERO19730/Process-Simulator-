@@ -2,6 +2,7 @@ import { VIEW_PRESET_MAP } from './views';
 import type {
   CameraProjection,
   EquipmentId,
+  HygienicProfile,
   Language,
   UnitSystem,
   ViewPresetId,
@@ -24,6 +25,7 @@ import {
 
 export interface UrlSnapshotState {
   equipmentId: EquipmentId;
+  hygienicProfile: HygienicProfile;
   lang: Language;
   units: UnitSystem;
   projection: CameraProjection;
@@ -40,10 +42,17 @@ const VALID_EQUIPMENT_IDS: readonly EquipmentId[] = [
   'case-packer',
 ];
 
+const VALID_HYGIENIC_PROFILES: readonly HygienicProfile[] = [
+  'dry-food',
+  'wet-washdown',
+  'pharma-gmp',
+];
+
 const VALID_SPEEDS = [0.25, 0.5, 1, 2];
 
 export function serializeUrlSnapshot(state: {
   equipmentId: EquipmentId;
+  hygienicProfile?: HygienicProfile;
   lang: Language;
   units: UnitSystem;
   projection: CameraProjection;
@@ -53,6 +62,9 @@ export function serializeUrlSnapshot(state: {
 }): string {
   const params = new URLSearchParams();
   params.set('eq', state.equipmentId);
+  if (state.hygienicProfile) {
+    params.set('prof', state.hygienicProfile);
+  }
   params.set('lang', state.lang);
   params.set('units', state.units);
   params.set('proj', state.projection);
@@ -79,6 +91,11 @@ export function parseUrlSnapshot(search: string): Partial<UrlSnapshotState> {
   const eq = sp.get('eq') as EquipmentId | null;
   if (eq && VALID_EQUIPMENT_IDS.includes(eq)) {
     result.equipmentId = eq;
+  }
+
+  const prof = sp.get('prof') as HygienicProfile | null;
+  if (prof && VALID_HYGIENIC_PROFILES.includes(prof)) {
+    result.hygienicProfile = prof;
   }
 
   const lang = sp.get('lang');

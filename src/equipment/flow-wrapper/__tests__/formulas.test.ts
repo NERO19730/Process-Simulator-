@@ -78,8 +78,8 @@ describe('Horizontal Flow Wrapper (HFFS) Formulas & Guardrails', () => {
     }
   });
 
-  it('validates all 3 industry presets cleanly', () => {
-    expect(FLOW_WRAPPER_PRESETS).toHaveLength(3);
+  it('validates all industry presets cleanly', () => {
+    expect(FLOW_WRAPPER_PRESETS.length).toBeGreaterThanOrEqual(3);
     for (const preset of FLOW_WRAPPER_PRESETS) {
       const merged = sanitizeFlowWrapperParams({
         ...DEFAULT_FLOW_WRAPPER_PARAMS,

@@ -5,6 +5,7 @@ export type FlowSign = 1 | -1;
 export type CameraProjection = 'perspective' | 'orthographic';
 
 export type EquipmentId = 'flow-wrapper' | 'biodigester' | 'case-packer';
+export type HygienicProfile = 'dry-food' | 'wet-washdown' | 'pharma-gmp';
 
 export type FaceViewId = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
 
@@ -34,6 +35,8 @@ export interface EquipmentPort {
   /** Outward/flow unit vector */
   direction: [number, number, number];
   media: string;
+  mediaLabel?: BilingualText;
+  connectionSpec?: BilingualText;
 }
 
 export interface SubassemblySpec {
@@ -74,18 +77,77 @@ export interface MetricCardData {
 }
 
 export interface BoundingEnvelope {
+  /** Physical assembled machine envelope (explode = 0). Never inflated by visual explode%. */
   lengthM: number;
   widthM: number;
   heightM: number;
   centerY: number;
   deckHeightM?: number;
   boundingRadiusM: number;
+  /** Expanded bounding radius used strictly for camera framing/clipping when exploded */
+  cameraBoundingRadiusM: number;
+  /** Optional expanded camera target elevation when exploded */
+  cameraCenterY?: number;
+}
+
+export interface ClearanceZone2D {
+  code: string;
+  specId: string;
+  title: BilingualText;
+  clearanceNote: BilingualText;
+  center: [number, number];
+  size: [number, number];
+  tone: 'operator' | 'changeover' | 'maintenance';
+  facing?: 'front' | 'rear';
+}
+
+export interface ServiceEnvelope2D {
+  lengthM: number;
+  widthM: number;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface UtilityEstimateItem {
+  id: string;
+  label: BilingualText;
+  metricValue: string;
+  imperialValue: string;
+  basisNote?: BilingualText;
+}
+
+export interface AssumptionSummaryItem {
+  label: BilingualText;
+  value: string;
+}
+
+export interface ProjectMeta {
+  projectName: string;
+  equipmentTag: string;
+  preparedBy: string;
+}
+
+export interface PinnedSnapshot {
+  id: string;
+  label: string;
+  equipmentId: EquipmentId;
+  hygienicProfile: HygienicProfile;
+  createdAt: string;
+  params: Record<string, unknown>;
+  metrics: MetricCardData[];
+  utilities: UtilityEstimateItem[];
+  envelopeLabelMetric: string;
+  envelopeLabelImperial: string;
+  warningsCount: number;
 }
 
 export interface EquipmentPreset<TParams> {
   id: string;
   name: BilingualText;
   description: BilingualText;
+  profile?: HygienicProfile;
   params: Partial<TParams>;
   playbackSpeed?: number;
 }

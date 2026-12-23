@@ -14,24 +14,38 @@ import { computeCameraPoseForView, computeDynamicClipPlanes } from '../../core/v
 import { advanceSimClock } from '../../core/simClock';
 import { useSimulatorStore } from '../../core/store';
 import { viewportBridge } from '../../core/cameraBus';
-import { exportFourViewEngineeringSheet } from './ExportSheet';
+import { captureCurrentSlidePng, exportFourViewEngineeringSheet } from './ExportSheet';
 import { ViewCube3D } from './ViewCube3D';
 import type {
+  AssumptionSummaryItem,
   BoundingEnvelope,
+  ClearanceZone2D,
+  EquipmentId,
   EquipmentPort,
   FlowDirection,
+  HygienicProfile,
   MetricCardData,
+  ServiceEnvelope2D,
+  SoftWarning,
   SubassemblySpec,
+  UtilityEstimateItem,
 } from '../../core/types';
 
 export interface ActiveEquipmentDescriptor {
+  equipmentId: EquipmentId;
+  hygienicProfile: HygienicProfile;
   code: string;
   title: string;
   flowDirection: FlowDirection;
   solverSummary: string;
   envelope: BoundingEnvelope;
+  serviceEnvelope: ServiceEnvelope2D;
+  clearanceZones: readonly ClearanceZone2D[];
   specs: readonly SubassemblySpec[];
   metrics: readonly MetricCardData[];
+  utilities: readonly UtilityEstimateItem[];
+  assumptions: readonly AssumptionSummaryItem[];
+  warnings: readonly SoftWarning[];
   ports: readonly EquipmentPort[];
   renderScene: () => React.ReactNode;
 }
@@ -52,26 +66,26 @@ const ViewportController: React.FC<ViewportControllerProps> = ({ descriptor, con
   const playbackSpeed = useSimulatorStore((s) => s.playbackSpeed);
   const lang = useSimulatorStore((s) => s.lang);
   const units = useSimulatorStore((s) => s.units);
+  const includeClearanceInExport = useSimulatorStore((s) => s.includeClearanceInExport);
+  const projectMeta = useSimulatorStore((s) => s.projectMeta);
   const getShareableUrl = useSimulatorStore((s) => s.getShareableUrl);
 
   const tweenRef = useRef<gsap.core.Tween | null>(null);
+  const camRadius = descriptor.envelope.cameraBoundingRadiusM;
+  const camCenterY = descriptor.envelope.cameraCenterY ?? descriptor.envelope.centerY;
 
-  // Guardrail #6: Dynamic near/far clipping planes based on current bounding sphere radius
+  // Guardrail #6: Dynamic near/far clipping planes based on camera bounding sphere radius
   useEffect(() => {
-    const { near, far } = computeDynamicClipPlanes(descriptor.envelope.boundingRadiusM);
+    const { near, far } = computeDynamicClipPlanes(camRadius);
     camera.near = near;
     camera.far = far;
     camera.updateProjectionMatrix();
-  }, [camera, descriptor.envelope.boundingRadiusM, projection]);
+  }, [camera, camRadius, projection]);
 
   // Smooth GSAP ViewCube camera snap (6 faces + 8 spherical corners) & projection framing
   useEffect(() => {
     const controls = controlsRef.current;
-    const pose = computeCameraPoseForView(
-      activeView,
-      [0, descriptor.envelope.centerY, 0],
-      descriptor.envelope.boundingRadiusM,
-    );
+    const pose = computeCameraPoseForView(activeView, [0, camCenterY, 0], camRadius);
 
     tweenRef.current?.kill();
 
@@ -80,7 +94,7 @@ const ViewportController: React.FC<ViewportControllerProps> = ({ descriptor, con
       py: camera.position.y,
       pz: camera.position.z,
       tx: controls ? controls.target.x : 0,
-      ty: controls ? controls.target.y : descriptor.envelope.centerY,
+      ty: controls ? controls.target.y : camCenterY,
       tz: controls ? controls.target.z : 0,
       ux: camera.up.x,
       uy: camera.up.y,
@@ -88,8 +102,7 @@ const ViewportController: React.FC<ViewportControllerProps> = ({ descriptor, con
     };
 
     if (camera instanceof THREE.OrthographicCamera) {
-      const targetZoom =
-        Math.min(size.width, size.height) / (descriptor.envelope.boundingRadiusM * 2.3);
+      const targetZoom = Math.min(size.width, size.height) / (camRadius * 2.3);
       camera.zoom = Math.max(45, targetZoom);
       camera.updateProjectionMatrix();
     }
@@ -124,31 +137,59 @@ const ViewportController: React.FC<ViewportControllerProps> = ({ descriptor, con
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeView, viewSnapNonce, projection]);
 
-  // Register single-WebGLRenderer offscreen 4-View Sheet export callback (Guardrail #10)
+  // Register single-WebGLRenderer offscreen 4-View Sheet & Slide Capture callbacks (Guardrail #10)
   useEffect(() => {
-    viewportBridge.registerExportHandler(() =>
+    viewportBridge.registerExportHandler((opts) =>
       exportFourViewEngineeringSheet({
         gl,
         scene,
         liveCamera: camera,
         equipmentCode: descriptor.code,
         equipmentTitle: descriptor.title,
+        hygienicProfile: descriptor.hygienicProfile,
         flowDirection: descriptor.flowDirection,
         solverSummary: descriptor.solverSummary,
         lang,
         units,
         envelope: descriptor.envelope,
+        serviceEnvelope: descriptor.serviceEnvelope,
         specs: descriptor.specs,
         metrics: descriptor.metrics,
+        utilities: descriptor.utilities,
+        warnings: descriptor.warnings,
         ports: descriptor.ports,
+        includeClearanceZones: opts?.includeClearanceZones ?? includeClearanceInExport,
+        projectMeta: opts?.projectMeta ?? projectMeta,
         shareUrl: getShareableUrl(),
+      }),
+    );
+
+    viewportBridge.registerSlideCaptureHandler((opts) =>
+      captureCurrentSlidePng({
+        gl,
+        scene,
+        liveCamera: camera,
+        equipmentCode: descriptor.code,
+        background: opts.background,
+        includeOverlays: opts.includeOverlays,
       }),
     );
 
     return () => {
       viewportBridge.registerExportHandler(null);
+      viewportBridge.registerSlideCaptureHandler(null);
     };
-  }, [gl, scene, camera, descriptor, lang, units, getShareableUrl]);
+  }, [
+    gl,
+    scene,
+    camera,
+    descriptor,
+    lang,
+    units,
+    includeClearanceInExport,
+    projectMeta,
+    getShareableUrl,
+  ]);
 
   // Guardrail #8: Pure simClock update with delta <= 0.05 + ViewCube orientation stream
   useFrame((_, delta) => {
@@ -208,12 +249,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = ({ descriptor }) => {
   const setSelectedSpecId = useSimulatorStore((s) => s.setSelectedSpecId);
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
 
-  const initialPose = computeCameraPoseForView(
-    'iso_f_r_t',
-    [0, descriptor.envelope.centerY, 0],
-    descriptor.envelope.boundingRadiusM,
-  );
-  const clip = computeDynamicClipPlanes(descriptor.envelope.boundingRadiusM);
+  const camRadius = descriptor.envelope.cameraBoundingRadiusM;
+  const camCenterY = descriptor.envelope.cameraCenterY ?? descriptor.envelope.centerY;
+
+  const initialPose = computeCameraPoseForView('iso_f_r_t', [0, camCenterY, 0], camRadius);
+  const clip = computeDynamicClipPlanes(camRadius);
 
   return (
     <div className="relative h-full w-full" style={{ backgroundColor: STUDIO_BG }}>
@@ -221,7 +261,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = ({ descriptor }) => {
         dpr={[1, 2]}
         gl={{
           antialias: true,
-          alpha: false,
+          alpha: true,
           powerPreference: 'high-performance',
           preserveDrawingBuffer: false, // Guardrail #10: kept false for live performance
         }}
@@ -283,16 +323,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = ({ descriptor }) => {
         <OrbitControls
           ref={controlsRef}
           makeDefault
-          target={[0, descriptor.envelope.centerY, 0]}
+          target={[0, camCenterY, 0]}
           enableDamping
           dampingFactor={0.08}
-          minDistance={Math.max(1.1, descriptor.envelope.boundingRadiusM * 0.55)}
-          maxDistance={Math.max(18, descriptor.envelope.boundingRadiusM * 6)}
+          minDistance={Math.max(1.1, camRadius * 0.55)}
+          maxDistance={Math.max(18, camRadius * 6)}
         />
 
         <ViewportController descriptor={descriptor} controlsRef={controlsRef} />
 
-        <CadGroundReference radius={descriptor.envelope.boundingRadiusM} />
+        <CadGroundReference radius={camRadius} />
 
         <SceneChunkErrorBoundary resetKey={descriptor.code}>
           <Suspense fallback={null}>{descriptor.renderScene()}</Suspense>

@@ -1,10 +1,18 @@
-import type { MetricCardData, SoftWarning } from '../../core/types';
+import type {
+  AssumptionSummaryItem,
+  MetricCardData,
+  SoftWarning,
+  UtilityEstimateItem,
+} from '../../core/types';
 import {
+  formatElecKw,
   formatEnvelopeM,
   formatGasFlowNm3d,
   formatLengthM,
   formatTempC,
+  formatThermalKw,
   formatVolumeM3,
+  formatWeightTonnes,
 } from '../../core/units';
 import {
   getBiodigesterEnvelope,
@@ -25,7 +33,14 @@ export interface BiodigesterDerivedMetrics {
   organicLoadingRateKgVsM3d: number;
   dailyBiogasNm3d: number;
   chpElectricalKw: number;
+  agitatorPowerKw: number;
+  heatingDutyKw: number;
+  estEmptyWeightTonnes: number;
+  estOperatingWeightTonnes: number;
+  dailyDigestateM3d: number;
   thermalRegime: 'mesophilic' | 'transition' | 'thermophilic';
+  utilities: UtilityEstimateItem[];
+  assumptions: AssumptionSummaryItem[];
   warnings: SoftWarning[];
   cards: MetricCardData[];
 }
@@ -33,6 +48,14 @@ export interface BiodigesterDerivedMetrics {
 export function calculateBiodigesterMetrics(
   params: BiodigesterParams,
 ): BiodigesterDerivedMetrics {
+  const biogasYield = Math.max(
+    0.25,
+    Math.min(0.95, params.biogasYieldNm3PerKgVs ?? SPECIFIC_BIOGAS_YIELD_NM3_PER_KG_VS),
+  );
+  const ch4Frac = Math.max(0.45, Math.min(0.75, (params.ch4FractionPct ?? CH4_FRACTION * 100) / 100));
+  const chpEff = Math.max(0.28, Math.min(0.46, (params.chpEfficiencyPct ?? 39) / 100));
+  const ambientTempC = Math.max(-15, Math.min(35, params.ambientTempC ?? 12));
+
   const geom = resolveBiodigesterGeometry(params);
   const rInner = Math.max(1.2, geom.effectiveDiameterM / 2 - 0.18);
   const totalTankVolumeM3 = Math.PI * rInner * rInner * geom.effectiveHeightM;
@@ -65,13 +88,68 @@ export function calculateBiodigesterMetrics(
 
   const dailyBiogasNm3d =
     dailyVsKg *
-    SPECIFIC_BIOGAS_YIELD_NM3_PER_KG_VS *
+    biogasYield *
     hrtConversionFactor *
     tempFactor;
 
-  // Lower heating value of CH4 ~ 9.97 kWh/Nm3, CHP electrical efficiency ~ 39%
+  // Lower heating value of CH4 ~ 9.97 kWh/Nm3
   const chpElectricalKw =
-    (dailyBiogasNm3d * CH4_FRACTION * 9.97 * 0.39) / 24;
+    (dailyBiogasNm3d * ch4Frac * 9.97 * chpEff) / 24;
+
+  // ROM Utilities, Civil Weights & Digestate Balance
+  const agitatorPowerKw = Number(((workingLiquidVolumeM3 * 6.5) / 1000).toFixed(1));
+  const surfaceAreaM2 =
+    Math.PI * geom.effectiveDiameterM * geom.effectiveHeightM +
+    2 * Math.PI * Math.pow(geom.effectiveDiameterM / 2, 2);
+  const deltaT = Math.max(0, params.operatingTempC - ambientTempC);
+  const slurryHeatKw = (params.dailyFeedM3 * 1000 * 4.18 * deltaT) / 86400;
+  const lossHeatKw = (0.35 * surfaceAreaM2 * deltaT) / 1000;
+  const heatingDutyKw = Number((slurryHeatKw + lossHeatKw).toFixed(1));
+  const estEmptyWeightTonnes = Number((surfaceAreaM2 * 0.095 + 4.5).toFixed(1));
+  const estOperatingWeightTonnes = Number(
+    (estEmptyWeightTonnes + workingLiquidVolumeM3 * 1.03).toFixed(0),
+  );
+  const dailyDigestateM3d = Number((params.dailyFeedM3 * 0.94).toFixed(1));
+
+  const utilities: UtilityEstimateItem[] = [
+    {
+      id: 'heating-duty',
+      label: { en: 'Thermal Heating Duty', zh: '保温与进料加热负荷' },
+      metricValue: formatThermalKw(heatingDutyKw, 'metric'),
+      imperialValue: formatThermalKw(heatingDutyKw, 'imperial'),
+      basisNote: { en: `ΔT ${deltaT.toFixed(0)} K vs ${ambientTempC} °C ambient`, zh: `温差 ${deltaT.toFixed(0)} K（环境 ${ambientTempC} °C）` },
+    },
+    {
+      id: 'agitator-power',
+      label: { en: 'Agitator Power (Est.)', zh: '搅拌驱动估算功率' },
+      metricValue: formatElecKw(agitatorPowerKw, 'metric'),
+      imperialValue: formatElecKw(agitatorPowerKw, 'imperial'),
+      basisNote: { en: '6.5 W/m³ specific mixing power', zh: '按 6.5 W/m³ 单位比功率估算' },
+    },
+    {
+      id: 'wet-weight',
+      label: { en: 'Empty / Operating Weight', zh: '空罐 / 满液运行重量' },
+      metricValue: `${formatWeightTonnes(estEmptyWeightTonnes, 'metric', 1)} / ${formatWeightTonnes(estOperatingWeightTonnes, 'metric', 0)}`,
+      imperialValue: `${formatWeightTonnes(estEmptyWeightTonnes, 'imperial', 1)} / ${formatWeightTonnes(estOperatingWeightTonnes, 'imperial', 0)}`,
+      basisNote: { en: 'Hydrostatic civil foundation basis', zh: '土建地基载荷初估基准' },
+    },
+    {
+      id: 'digestate',
+      label: { en: 'Digestate Haul-Off', zh: '日产熟化沼液外排量' },
+      metricValue: `${formatVolumeM3(dailyDigestateM3d, 'metric')}/d`,
+      imperialValue: `${formatVolumeM3(dailyDigestateM3d, 'imperial')}/d`,
+      basisNote: { en: 'Approx. 94% of raw liquid feed', zh: '约为日进料体积的 94%' },
+    },
+  ];
+
+  const assumptions: AssumptionSummaryItem[] = [
+    { label: { en: 'Specific Biogas Yield', zh: '比产气率' }, value: `${biogasYield.toFixed(2)} Nm³/kg VS` },
+    { label: { en: 'Methane (CH₄) Fraction', zh: '甲烷含量' }, value: `${Math.round(ch4Frac * 100)}%` },
+    { label: { en: 'CHP Electrical Efficiency', zh: 'CHP 发电效率' }, value: `${Math.round(chpEff * 100)}%` },
+    { label: { en: 'Design Ambient Temp.', zh: '室外设计环境温度' }, value: `${ambientTempC} °C` },
+    { label: { en: 'Tank Wall U-Value', zh: '保温罐壁传热系数' }, value: '0.35 W/(m²·K)' },
+    { label: { en: 'Slurry Density', zh: '发酵液密度' }, value: '1,030 kg/m³' },
+  ];
 
   const warnings: SoftWarning[] = [];
 
@@ -84,8 +162,8 @@ export function calculateBiodigesterMetrics(
         zh: '反推罐体超出单罐模块上限 — 建议双罐并联厌氧序列',
       },
       detail: {
-        en: `Required gross volume ${geom.rawRequiredTotalVolM3.toFixed(0)} m³ exceeds single-skid Ø10.0×9.0 m envelope; split feed across 2 parallel CSTRs.`,
-        zh: `反推所需总容积 ${geom.rawRequiredTotalVolM3.toFixed(0)} m³ 超出单罐模块上限 (Ø10.0×9.0 m)，建议采用 2 台并联 CSTR 消化罐。`,
+        en: `Required gross volume ${geom.rawRequiredTotalVolM3.toFixed(0)} m³ exceeds single-skid Ø15.0×12.0 m envelope; split feed across 2 parallel CSTRs.`,
+        zh: `反推所需总容积 ${geom.rawRequiredTotalVolM3.toFixed(0)} m³ 超出单罐模块上限 (Ø15.0×12.0 m)，建议采用 2 台并联 CSTR 消化罐。`,
       },
     });
   }
@@ -184,12 +262,12 @@ export function calculateBiodigesterMetrics(
       metricValue: formatGasFlowNm3d(dailyBiogasNm3d, 'metric'),
       imperialValue: formatGasFlowNm3d(dailyBiogasNm3d, 'imperial'),
       sublabel: {
-        en: `~${Math.round(CH4_FRACTION * 100)}% CH₄ · ${formatTempC(params.operatingTempC, 'metric')}`,
-        zh: `约 ${Math.round(CH4_FRACTION * 100)}% CH₄ · ${formatTempC(params.operatingTempC, 'metric')}`,
+        en: `~${Math.round(ch4Frac * 100)}% CH₄ · ${formatTempC(params.operatingTempC, 'metric')}`,
+        zh: `约 ${Math.round(ch4Frac * 100)}% CH₄ · ${formatTempC(params.operatingTempC, 'metric')}`,
       },
       imperialSublabel: {
-        en: `~${Math.round(CH4_FRACTION * 100)}% CH₄ · ${formatTempC(params.operatingTempC, 'imperial')}`,
-        zh: `约 ${Math.round(CH4_FRACTION * 100)}% CH₄ · ${formatTempC(params.operatingTempC, 'imperial')}`,
+        en: `~${Math.round(ch4Frac * 100)}% CH₄ · ${formatTempC(params.operatingTempC, 'imperial')}`,
+        zh: `约 ${Math.round(ch4Frac * 100)}% CH₄ · ${formatTempC(params.operatingTempC, 'imperial')}`,
       },
     },
     {
@@ -233,7 +311,14 @@ export function calculateBiodigesterMetrics(
     organicLoadingRateKgVsM3d,
     dailyBiogasNm3d,
     chpElectricalKw,
+    agitatorPowerKw,
+    heatingDutyKw,
+    estEmptyWeightTonnes,
+    estOperatingWeightTonnes,
+    dailyDigestateM3d,
     thermalRegime,
+    utilities,
+    assumptions,
     warnings,
     cards,
   };

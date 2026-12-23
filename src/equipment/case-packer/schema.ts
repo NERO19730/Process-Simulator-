@@ -2,8 +2,10 @@ import { z } from 'zod';
 import {
   getFlowSign,
   type BoundingEnvelope,
+  type ClearanceZone2D,
   type EquipmentPort,
   type EquipmentPreset,
+  type ServiceEnvelope2D,
 } from '../../core/types';
 
 export const CASE_PACKER_DECK_M = 0.9;
@@ -21,6 +23,9 @@ export const CasePackerParamsSchema = z.object({
   rowsR: z.coerce.number().int().min(1).max(4).default(2),
   layersL: z.coerce.number().int().min(1).max(4).default(2),
   efficiencyPct: z.coerce.number().min(50).max(100).default(88),
+  shiftHours: z.coerce.number().min(4).max(24).default(8),
+  cartonClearanceMm: z.coerce.number().min(2).max(20).default(8),
+  magazineCapacityBlanks: z.coerce.number().min(80).max(400).default(180),
   guardOpacity: z.coerce.number().min(0).max(100).default(24),
   caseOpacity: z.coerce.number().min(20).max(100).default(76),
   explode: z.coerce.number().min(0).max(100).default(0),
@@ -41,6 +46,9 @@ export const DEFAULT_CASE_PACKER_PARAMS: CasePackerParams = {
   rowsR: 2,
   layersL: 2,
   efficiencyPct: 88,
+  shiftHours: 8,
+  cartonClearanceMm: 8,
+  magazineCapacityBlanks: 180,
   guardOpacity: 24,
   caseOpacity: 76,
   explode: 0,
@@ -78,6 +86,21 @@ export function sanitizeCasePackerParams(
     rowsR: Math.round(clampNum(raw.rowsR, 1, 4, DEFAULT_CASE_PACKER_PARAMS.rowsR)),
     layersL: Math.round(clampNum(raw.layersL, 1, 4, DEFAULT_CASE_PACKER_PARAMS.layersL)),
     efficiencyPct: clampNum(raw.efficiencyPct, 50, 100, DEFAULT_CASE_PACKER_PARAMS.efficiencyPct),
+    shiftHours: clampNum(raw.shiftHours, 4, 24, DEFAULT_CASE_PACKER_PARAMS.shiftHours),
+    cartonClearanceMm: clampNum(
+      raw.cartonClearanceMm,
+      2,
+      20,
+      DEFAULT_CASE_PACKER_PARAMS.cartonClearanceMm,
+    ),
+    magazineCapacityBlanks: Math.round(
+      clampNum(
+        raw.magazineCapacityBlanks,
+        80,
+        400,
+        DEFAULT_CASE_PACKER_PARAMS.magazineCapacityBlanks,
+      ),
+    ),
     guardOpacity: clampNum(raw.guardOpacity, 0, 100, DEFAULT_CASE_PACKER_PARAMS.guardOpacity),
     caseOpacity: clampNum(raw.caseOpacity, 20, 100, DEFAULT_CASE_PACKER_PARAMS.caseOpacity),
     explode: clampNum(raw.explode, 0, 100, DEFAULT_CASE_PACKER_PARAMS.explode),
@@ -89,14 +112,19 @@ export function sanitizeCasePackerParams(
 
 export function getCasePackerEnvelope(params: CasePackerParams): BoundingEnvelope {
   const explodeT = params.explode / 100;
-  const lengthM = Number((4.4 + explodeT * 0.96).toFixed(2));
-  const widthM = Number((1.48 + explodeT * 0.72).toFixed(2));
+  // Physical assembled machine envelope (never inflated by visual explode%)
+  const lengthM = 4.4;
+  const widthM = 1.48;
   const baseH = params.loadStyle === 'topLoad' ? 2.18 : 1.92;
-  const heightM = Number((baseH + explodeT * 0.65).toFixed(2));
+  const heightM = baseH;
 
   const halfL = lengthM / 2;
   const halfW = widthM / 2;
   const halfH = heightM / 2;
+
+  const camHalfL = (lengthM + explodeT * 0.96) / 2;
+  const camHalfW = (widthM + explodeT * 0.72) / 2;
+  const camHalfH = (heightM + explodeT * 0.65) / 2;
 
   return {
     lengthM,
@@ -105,6 +133,74 @@ export function getCasePackerEnvelope(params: CasePackerParams): BoundingEnvelop
     centerY: Number((heightM * 0.48).toFixed(2)),
     deckHeightM: CASE_PACKER_DECK_M,
     boundingRadiusM: Math.sqrt(halfL * halfL + halfW * halfW + halfH * halfH),
+    cameraBoundingRadiusM: Math.sqrt(
+      camHalfL * camHalfL + camHalfW * camHalfW + camHalfH * camHalfH,
+    ),
+    cameraCenterY: Number(((heightM + explodeT * 0.65) * 0.48).toFixed(2)),
+  };
+}
+
+export function getCasePackerClearanceZones(params: CasePackerParams): ClearanceZone2D[] {
+  const flowSign = getFlowSign(params.flowDirection);
+  const isSideLoad = params.loadStyle === 'sideLoad';
+  const uLoadCase = 0.18;
+
+  return [
+    {
+      code: 'A1',
+      specId: 'blank-magazine',
+      title: { en: 'Blank Magazine Refill', zh: '倾斜纸板仓人工补箱' },
+      clearanceNote: { en: '1.06 m load · ≥ 0.95 m aisle', zh: '补箱高 1.06 m · 通道 ≥ 0.95 m' },
+      center: [Number((uLoadCase * flowSign).toFixed(3)), isSideLoad ? 1.38 : -1.38],
+      size: [1.36, 0.86],
+      tone: 'changeover',
+      facing: isSideLoad ? 'front' : 'rear',
+    },
+    {
+      code: 'A2',
+      specId: 'hmi-beacon',
+      title: { en: 'HMI & Guard Access', zh: '旋转HMI与前护罩清障' },
+      clearanceNote: { en: 'HMI 1.36 m · Lift Guard', zh: '屏高 1.36 m · 升降联锁门' },
+      center: [Number((-1.08 * flowSign).toFixed(3)), 1.18],
+      size: [1.56, 0.86],
+      tone: 'operator',
+      facing: 'front',
+    },
+    {
+      code: 'M1',
+      specId: 'portal-frame',
+      title: { en: 'Rear Cabinet Service', zh: '后置运动控制柜检修' },
+      clearanceNote: { en: '≥ 1.00 m IEC 60204-1', zh: '净空 ≥ 1.00 m (IEC 60204-1)' },
+      center: [Number((-1.25 * flowSign).toFixed(3)), -1.54],
+      size: [1.48, 1.0],
+      tone: 'maintenance',
+      facing: 'rear',
+    },
+  ];
+}
+
+export function getCasePackerServiceEnvelope(params: CasePackerParams): ServiceEnvelope2D {
+  const env = getCasePackerEnvelope(params);
+  const zones = getCasePackerClearanceZones(params);
+  let minX = -env.lengthM / 2;
+  let maxX = env.lengthM / 2;
+  let minZ = -env.widthM / 2;
+  let maxZ = env.widthM / 2;
+
+  for (const z of zones) {
+    minX = Math.min(minX, z.center[0] - z.size[0] / 2);
+    maxX = Math.max(maxX, z.center[0] + z.size[0] / 2);
+    minZ = Math.min(minZ, z.center[1] - z.size[1] / 2);
+    maxZ = Math.max(maxZ, z.center[1] + z.size[1] / 2);
+  }
+
+  return {
+    minX: Number(minX.toFixed(2)),
+    maxX: Number(maxX.toFixed(2)),
+    minZ: Number(minZ.toFixed(2)),
+    maxZ: Number(maxZ.toFixed(2)),
+    lengthM: Number((maxX - minX).toFixed(2)),
+    widthM: Number((maxZ - minZ).toFixed(2)),
   };
 }
 
@@ -118,6 +214,8 @@ export function getCasePackerPorts(params: CasePackerParams): EquipmentPort[] {
       position: [Number((-2.2 * flowSign).toFixed(3)), CASE_PACKER_DECK_M, -0.14],
       direction: [-flowSign, 0, 0],
       media: 'wrapped_pack',
+      mediaLabel: { en: 'Primary Wrapped Packs / Cartons', zh: '上游密封包装袋 / 小盒' },
+      connectionSpec: { en: '900 mm transfer height (-140 mm lane offset)', zh: '900 mm 输送标高（中心偏置 -140 mm）' },
     },
     {
       id: 'outlet',
@@ -126,6 +224,8 @@ export function getCasePackerPorts(params: CasePackerParams): EquipmentPort[] {
       position: [Number((2.2 * flowSign).toFixed(3)), CASE_PACKER_DECK_M, 0.12],
       direction: [flowSign, 0, 0],
       media: 'sealed_case',
+      mediaLabel: { en: 'Taped / Glued Master Cartons', zh: '已封口成品瓦楞外箱' },
+      connectionSpec: { en: '900 mm powered roller (+120 mm lane offset)', zh: '900 mm 动力滚筒（中心偏置 +120 mm）' },
     },
   ];
 }
@@ -141,6 +241,7 @@ export const CASE_PACKER_PRESETS: readonly EquipmentPreset<CasePackerParams>[] =
       en: '2-axis vacuum gantry loading 12 packs/case @ 15 cases/min downstream of HFFS',
       zh: '完美承接上游 180 ppm 枕式包装机，双轴真空龙门 12 包/箱顶装入箱 (15 箱/分)',
     },
+    profile: 'dry-food',
     params: {
       loadStyle: 'topLoad',
       solverMode: 'byPackInfeed',
@@ -159,6 +260,34 @@ export const CASE_PACKER_PRESETS: readonly EquipmentPreset<CasePackerParams>[] =
     playbackSpeed: 1,
   },
   {
+    id: 'wet-zone-frozen-pouch',
+    name: {
+      en: 'Washdown Frozen Food Top-Load (2×2×3)',
+      zh: '湿冷区速冻食品顶装模式 (2×2×3 · 12 袋/箱)',
+    },
+    description: {
+      en: 'IP66 washdown gantry packer for chilled/frozen pouches, 12 pouches/case @ 10 cpm',
+      zh: '适用于冷链/速冻湿区，IP66 不锈钢机架，120 包/分 → 10 箱/分',
+    },
+    profile: 'wet-washdown',
+    params: {
+      loadStyle: 'topLoad',
+      solverMode: 'byPackInfeed',
+      infeedPacksPerMin: 120,
+      packLength: 160,
+      packWidth: 95,
+      packHeight: 38,
+      colsC: 2,
+      rowsR: 2,
+      layersL: 3,
+      efficiencyPct: 85,
+      guardOpacity: 24,
+      caseOpacity: 72,
+      explode: 0,
+    },
+    playbackSpeed: 1,
+  },
+  {
     id: 'pharma-carton-side-load',
     name: {
       en: 'Pharma Carton Horizontal Side-Load (4×2×3)',
@@ -168,6 +297,7 @@ export const CASE_PACKER_PRESETS: readonly EquipmentPreset<CasePackerParams>[] =
       en: 'Gentle servo side-pusher funnel loading 24 cartons/case @ 6 cases/min',
       zh: '水平伺服推板经不锈钢导流喇叭口柔和侧推 24 盒入箱，防跌落损伤',
     },
+    profile: 'pharma-gmp',
     params: {
       loadStyle: 'sideLoad',
       solverMode: 'byPackInfeed',
@@ -195,6 +325,7 @@ export const CASE_PACKER_PRESETS: readonly EquipmentPreset<CasePackerParams>[] =
       en: 'Slow-motion audit of RSC minor/major flap tuck sequence & case sealing',
       zh: '0.5× 慢速核查 RSC 纸箱前后短翼与左右长翼折盖合拢及胶带封箱相位',
     },
+    profile: 'dry-food',
     params: {
       loadStyle: 'topLoad',
       solverMode: 'byCaseRate',

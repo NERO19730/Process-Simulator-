@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { Html } from '@react-three/drei';
 import type { EquipmentPort, Language } from '../core/types';
 import { t } from '../core/i18n';
+import { formatCoord3M } from '../core/units';
+import { useSimulatorStore } from '../core/store';
 import { RENDER_ORDER } from './materials';
 
 export interface PortMarker3DProps {
@@ -12,6 +14,8 @@ export interface PortMarker3DProps {
 }
 
 export const PortMarker3D: React.FC<PortMarker3DProps> = ({ port, lang, visible }) => {
+  const units = useSimulatorStore((s) => s.units);
+
   const { ringGeom, coneGeom } = useMemo(() => {
     return {
       ringGeom: new THREE.TorusGeometry(0.085, 0.014, 10, 24),
@@ -68,7 +72,7 @@ export const PortMarker3D: React.FC<PortMarker3DProps> = ({ port, lang, visible 
             className="mr-1 inline-block h-1.5 w-1.5 rounded-full"
             style={{ backgroundColor: color }}
           />
-          {t(port.label, lang)} [{port.position.map((v) => v.toFixed(2)).join(',')}]m
+          {t(port.label, lang)} {formatCoord3M(port.position, units)}
         </div>
       </Html>
     </group>

@@ -1,21 +1,39 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
   Eye,
+  FileSpreadsheet,
   GitCommitHorizontal,
   Grid3X3,
   ListChecks,
   PanelLeftClose,
   RotateCcw,
+  ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react';
-import type { EquipmentPort, SubassemblySpec } from '../../core/types';
+import type { ActiveEquipmentDescriptor } from '../viewport/SceneViewport';
+import { HYGIENIC_PROFILES, HYGIENIC_PROFILE_ORDER } from '../../core/hygienicProfiles';
 import { UI_STRINGS, t } from '../../core/i18n';
 import {
+  buildExcelTsvTable,
+  buildMarkdownSpecSnippet,
+  copyTextToClipboard,
+  type SpecExportPayload,
+} from '../../core/specClipboard';
+import {
+  cToF,
+  fToC,
+  formatCoord3M,
   formatLengthM,
-  formatLengthMm,
-  formatNumber,
-  formatTempC,
-  formatVolumeM3,
+  ftToM,
+  inToMm,
+  m3ToGal,
+  mToFt,
+  mmToIn,
+  GAL_PER_M3,
 } from '../../core/units';
 import { useSimulatorStore, type DrawerTab } from '../../core/store';
 import { FLOW_WRAPPER_PRESETS } from '../../equipment/flow-wrapper/schema';
@@ -26,13 +44,12 @@ import { CASE_PACKER_PRESETS } from '../../equipment/case-packer/schema';
 import { calculateCasePackerMetrics } from '../../equipment/case-packer/formulas';
 
 export interface ControlPanelProps {
-  specs: readonly SubassemblySpec[];
-  ports: readonly EquipmentPort[];
+  descriptor: ActiveEquipmentDescriptor;
 }
 
 interface SliderRowProps {
   label: string;
-  valueDisplay: string;
+  valueDisplay?: string;
   value: number;
   min: number;
   max: number;
@@ -40,6 +57,10 @@ interface SliderRowProps {
   disabled?: boolean;
   badge?: string;
   testId?: string;
+  displayUnit?: string;
+  displayDecimals?: number;
+  toDisplay?: (v: number) => number;
+  fromDisplay?: (d: number) => number;
   onChange: (val: number) => void;
 }
 
@@ -53,48 +74,189 @@ const SliderRow: React.FC<SliderRowProps> = ({
   disabled = false,
   badge,
   testId,
+  displayUnit,
+  displayDecimals,
+  toDisplay,
+  fromDisplay,
   onChange,
-}) => (
-  <div className="space-y-1">
-    <div className="flex items-center justify-between gap-1 text-[11px]">
-      <span className="font-medium text-slate-600">{label}</span>
-      <span className="flex items-center gap-1 font-mono font-bold text-slate-900">
-        {badge && (
-          <span className="rounded bg-sky-100 px-1 py-0.2 text-[9px] font-sans font-bold text-sky-700">
-            {badge}
-          </span>
-        )}
-        {valueDisplay}
-      </span>
+}) => {
+  const numericDisplay = toDisplay ? toDisplay(value) : value;
+  const decimals = displayDecimals ?? (step < 1 ? 1 : 0);
+  const formattedNumeric = Number.isFinite(numericDisplay)
+    ? numericDisplay.toFixed(decimals)
+    : '0';
+
+  const [draft, setDraft] = useState(formattedNumeric);
+  const [editing, setEditing] = useState(false);
+
+  useEffect(() => {
+    if (!editing) {
+      setDraft(formattedNumeric);
+    }
+  }, [formattedNumeric, editing]);
+
+  const commitDraft = (rawStr: string) => {
+    const parsed = Number(rawStr);
+    if (!Number.isFinite(parsed)) {
+      setDraft(formattedNumeric);
+      return;
+    }
+    const baseVal = fromDisplay ? fromDisplay(parsed) : parsed;
+    const clamped = Math.min(max, Math.max(min, baseVal));
+    onChange(Number(clamped.toFixed(step < 1 ? 2 : 0)));
+  };
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-1 text-[11px]">
+        <span className="truncate font-medium text-slate-600">{label}</span>
+        <span className="flex shrink-0 items-center gap-1 font-mono font-bold text-slate-900">
+          {badge && (
+            <span className="rounded bg-sky-100 px-1 py-0.2 text-[9px] font-sans font-bold text-sky-700">
+              {badge}
+            </span>
+          )}
+          {disabled ? (
+            <span>{valueDisplay ?? `${formattedNumeric}${displayUnit ? ` ${displayUnit}` : ''}`}</span>
+          ) : (
+            <span className="flex items-center gap-0.5 rounded border border-slate-200 bg-white px-1 py-0.2 focus-within:border-sky-500">
+              <input
+                type="number"
+                data-testid={testId ? `${testId}-num` : undefined}
+                value={draft}
+                step="any"
+                onFocus={() => setEditing(true)}
+                onChange={(e) => setDraft(e.target.value)}
+                onBlur={() => {
+                  setEditing(false);
+                  commitDraft(draft);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    setEditing(false);
+                    commitDraft(draft);
+                    (e.target as HTMLInputElement).blur();
+                  } else if (e.key === 'Escape') {
+                    setEditing(false);
+                    setDraft(formattedNumeric);
+                    (e.target as HTMLInputElement).blur();
+                  }
+                }}
+                className="w-[54px] bg-transparent text-right font-mono text-[10.5px] font-bold text-slate-900 outline-none"
+                aria-label={label}
+              />
+              {displayUnit && (
+                <span className="text-[9.5px] font-sans font-medium text-slate-500">
+                  {displayUnit}
+                </span>
+              )}
+            </span>
+          )}
+        </span>
+      </div>
+      <input
+        type="range"
+        data-testid={testId}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className={`h-1.5 w-full appearance-none rounded-lg accent-sky-600 ${
+          disabled ? 'bg-slate-200 cursor-not-allowed opacity-60' : 'bg-slate-200 cursor-pointer'
+        }`}
+      />
     </div>
-    <input
-      type="range"
-      data-testid={testId}
-      min={min}
-      max={max}
-      step={step}
-      value={value}
-      disabled={disabled}
-      onChange={(e) => onChange(Number(e.target.value))}
-      className={`h-1.5 w-full appearance-none rounded-lg accent-sky-600 ${
-        disabled ? 'bg-slate-200 cursor-not-allowed opacity-60' : 'bg-slate-200 cursor-pointer'
-      }`}
-    />
-  </div>
-);
+  );
+};
+
+const HygienicProfilePicker: React.FC = () => {
+  const lang = useSimulatorStore((s) => s.lang);
+  const profile = useSimulatorStore((s) => s.hygienicProfile);
+  const setProfile = useSimulatorStore((s) => s.setHygienicProfile);
+  const ui = UI_STRINGS[lang];
+
+  return (
+    <div>
+      <div className="mb-1 flex items-center gap-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+        <ShieldCheck className="h-3 w-3 text-emerald-600" />
+        <span>{ui.hygienicProfileTitle}</span>
+      </div>
+      <div className="grid grid-cols-3 gap-1 rounded-lg border border-slate-200 bg-slate-100/80 p-0.5">
+        {HYGIENIC_PROFILE_ORDER.map((id) => {
+          const def = HYGIENIC_PROFILES[id];
+          const active = profile === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              data-profile-btn={id}
+              onClick={() => setProfile(id)}
+              title={t(def.compliance, lang)}
+              className={`rounded-md px-1 py-1 text-[10px] font-bold transition-all cursor-pointer truncate ${
+                active
+                  ? id === 'wet-washdown'
+                    ? 'bg-teal-600 text-white shadow-2xs'
+                    : id === 'pharma-gmp'
+                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      : 'bg-slate-900 text-white shadow-2xs'
+                  : 'text-slate-600 hover:bg-white'
+              }`}
+            >
+              {t(def.shortLabel, lang)}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+const AssumptionsAccordion: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const lang = useSimulatorStore((s) => s.lang);
+  const [open, setOpen] = useState(false);
+  const ui = UI_STRINGS[lang];
+
+  return (
+    <div className="rounded-xl border border-slate-200/80 bg-slate-50/70">
+      <button
+        type="button"
+        data-testid="toggle-assumptions"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center justify-between px-2.5 py-1.5 text-[10px] font-bold tracking-wider text-slate-600 uppercase hover:text-slate-900 cursor-pointer"
+      >
+        <span>{ui.basisAssumptionsTitle}</span>
+        {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+      </button>
+      {open && <div className="space-y-2 border-t border-slate-200/80 p-2.5">{children}</div>}
+    </div>
+  );
+};
+
+const PROFILE_BADGE_STYLE: Record<string, string> = {
+  'dry-food': 'bg-slate-200/80 text-slate-700',
+  'wet-washdown': 'bg-teal-100 text-teal-800',
+  'pharma-gmp': 'bg-indigo-100 text-indigo-800',
+};
 
 const FlowWrapperSetupTab: React.FC = () => {
   const lang = useSimulatorStore((s) => s.lang);
   const units = useSimulatorStore((s) => s.units);
   const params = useSimulatorStore((s) => s.flowWrapperParams);
   const updateParams = useSimulatorStore((s) => s.updateFlowWrapperParams);
+  const setHygienicProfile = useSimulatorStore((s) => s.setHygienicProfile);
   const setPlaybackSpeed = useSimulatorStore((s) => s.setPlaybackSpeed);
+  const sendFlowWrapperToCasePacker = useSimulatorStore((s) => s.sendFlowWrapperToCasePacker);
   const ui = UI_STRINGS[lang];
   const derived = calculateFlowWrapperMetrics(params);
+  const isImp = units === 'imperial';
 
   return (
-    <div className="space-y-3.5">
-      {/* Compact Preset Picker */}
+    <div className="space-y-3">
+      <HygienicProfilePicker />
+
+      {/* Preset Picker with Environment Tags */}
       <div>
         <div className="mb-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
           {ui.presetsTitle}
@@ -107,11 +269,23 @@ const FlowWrapperSetupTab: React.FC = () => {
               data-preset-id={preset.id}
               onClick={() => {
                 updateParams(preset.params);
+                if (preset.profile) setHygienicProfile(preset.profile);
                 if (preset.playbackSpeed) setPlaybackSpeed(preset.playbackSpeed);
               }}
-              className="rounded-lg border border-slate-200/90 bg-slate-50/70 px-2.5 py-1.5 text-left text-[11px] font-semibold text-slate-700 transition-colors hover:border-sky-400 hover:bg-sky-50 cursor-pointer"
+              className="flex items-center justify-between gap-1.5 rounded-lg border border-slate-200/90 bg-slate-50/70 px-2.5 py-1.5 text-left text-[11px] font-semibold text-slate-700 transition-colors hover:border-sky-400 hover:bg-sky-50 cursor-pointer"
             >
-              {t(preset.name, lang)}
+              <span className="truncate">{t(preset.name, lang)}</span>
+              {preset.profile && (
+                <span
+                  className={`shrink-0 rounded px-1 py-0.2 text-[9px] font-bold ${PROFILE_BADGE_STYLE[preset.profile]}`}
+                >
+                  {preset.profile === 'wet-washdown'
+                    ? 'IP66'
+                    : preset.profile === 'pharma-gmp'
+                      ? 'GMP'
+                      : 'Food'}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -142,7 +316,7 @@ const FlowWrapperSetupTab: React.FC = () => {
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            {lang === 'zh' ? '定班产→反推' : '8h → Speed'}
+            {lang === 'zh' ? `定班产→反推` : `${params.shiftHours}h → Speed`}
           </button>
         </div>
 
@@ -150,7 +324,7 @@ const FlowWrapperSetupTab: React.FC = () => {
           <SliderRow
             testId="slider-speedPpm"
             label={lang === 'zh' ? '包装速度' : 'Line Speed'}
-            valueDisplay={`${params.speedPpm} ppm`}
+            displayUnit="ppm"
             value={params.speedPpm}
             min={20}
             max={300}
@@ -161,11 +335,11 @@ const FlowWrapperSetupTab: React.FC = () => {
           <>
             <SliderRow
               testId="slider-targetShiftPacks"
-              label={lang === 'zh' ? '目标 8h 班产' : 'Target 8h Shift'}
-              valueDisplay={`${formatNumber(params.targetShiftPacks)} pks`}
+              label={lang === 'zh' ? `目标 ${params.shiftHours}h 班产` : `Target ${params.shiftHours}h Shift`}
+              displayUnit="pks"
               value={params.targetShiftPacks}
               min={9600}
-              max={144000}
+              max={Math.round(300 * 60 * params.shiftHours)}
               step={1200}
               onChange={(v) => updateParams({ targetShiftPacks: v })}
             />
@@ -185,7 +359,7 @@ const FlowWrapperSetupTab: React.FC = () => {
         <SliderRow
           testId="slider-efficiencyPct"
           label="OEE"
-          valueDisplay={`${params.efficiencyPct}%`}
+          displayUnit="%"
           value={params.efficiencyPct}
           min={50}
           max={100}
@@ -201,31 +375,40 @@ const FlowWrapperSetupTab: React.FC = () => {
         <SliderRow
           testId="slider-productLength"
           label={lang === 'zh' ? '长度 L' : 'Length (L)'}
-          valueDisplay={formatLengthMm(params.productLength, units)}
+          displayUnit={isImp ? 'in' : 'mm'}
+          displayDecimals={isImp ? 2 : 0}
+          toDisplay={isImp ? mmToIn : undefined}
+          fromDisplay={isImp ? inToMm : undefined}
           value={params.productLength}
           min={60}
           max={300}
-          step={5}
+          step={1}
           onChange={(v) => updateParams({ productLength: v })}
         />
         <SliderRow
           testId="slider-productWidth"
           label={lang === 'zh' ? '宽度 W' : 'Width (W)'}
-          valueDisplay={formatLengthMm(params.productWidth, units)}
+          displayUnit={isImp ? 'in' : 'mm'}
+          displayDecimals={isImp ? 2 : 0}
+          toDisplay={isImp ? mmToIn : undefined}
+          fromDisplay={isImp ? inToMm : undefined}
           value={params.productWidth}
           min={30}
           max={160}
-          step={2}
+          step={1}
           onChange={(v) => updateParams({ productWidth: v })}
         />
         <SliderRow
           testId="slider-productHeight"
           label={lang === 'zh' ? '高度 H' : 'Height (H)'}
-          valueDisplay={formatLengthMm(params.productHeight, units)}
+          displayUnit={isImp ? 'in' : 'mm'}
+          displayDecimals={isImp ? 2 : 0}
+          toDisplay={isImp ? mmToIn : undefined}
+          fromDisplay={isImp ? inToMm : undefined}
           value={params.productHeight}
           min={10}
           max={80}
-          step={2}
+          step={1}
           onChange={(v) => updateParams({ productHeight: v })}
         />
         <div className="grid grid-cols-2 gap-1 pt-0.5">
@@ -251,6 +434,64 @@ const FlowWrapperSetupTab: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {/* Basis & Assumptions */}
+      <AssumptionsAccordion>
+        <div className="flex items-center justify-between text-[10px] font-semibold text-slate-600">
+          <span>{lang === 'zh' ? '班次时长' : 'Shift Hours'}</span>
+          <div className="flex gap-1">
+            {[8, 10, 12].map((h) => (
+              <button
+                key={h}
+                type="button"
+                onClick={() => updateParams({ shiftHours: h })}
+                className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold cursor-pointer ${
+                  params.shiftHours === h
+                    ? 'bg-sky-600 text-white'
+                    : 'border border-slate-200 bg-white text-slate-600'
+                }`}
+              >
+                {h}h
+              </button>
+            ))}
+          </div>
+        </div>
+        <SliderRow
+          label={lang === 'zh' ? '单端横封边' : 'End Seal (ea)'}
+          displayUnit="mm"
+          value={params.endSealMm}
+          min={8}
+          max={30}
+          onChange={(v) => updateParams({ endSealMm: v })}
+        />
+        <SliderRow
+          label={lang === 'zh' ? '纵封搭接边' : 'Fin Seal Lap'}
+          displayUnit="mm"
+          value={params.finSealMm}
+          min={12}
+          max={40}
+          onChange={(v) => updateParams({ finSealMm: v })}
+        />
+        <SliderRow
+          label={lang === 'zh' ? '单卷膜长' : 'Film Roll Length'}
+          displayUnit="m"
+          value={params.rollLengthM}
+          min={500}
+          max={5000}
+          step={100}
+          onChange={(v) => updateParams({ rollLengthM: v })}
+        />
+      </AssumptionsAccordion>
+
+      {/* Downstream Line Sync */}
+      <button
+        type="button"
+        data-testid="send-to-case-packer-btn"
+        onClick={sendFlowWrapperToCasePacker}
+        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3 py-2 text-[11px] font-bold text-sky-900 transition-colors hover:bg-sky-600 hover:text-white cursor-pointer"
+      >
+        <span>{ui.sendToCasePacker}</span>
+      </button>
     </div>
   );
 };
@@ -263,9 +504,10 @@ const BiodigesterSetupTab: React.FC = () => {
   const setPlaybackSpeed = useSimulatorStore((s) => s.setPlaybackSpeed);
   const ui = UI_STRINGS[lang];
   const derived = calculateBiodigesterMetrics(params);
+  const isImp = units === 'imperial';
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3">
       <div>
         <div className="mb-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
           {ui.presetsTitle}
@@ -319,10 +561,14 @@ const BiodigesterSetupTab: React.FC = () => {
         <SliderRow
           testId="slider-dailyFeedM3"
           label={lang === 'zh' ? '日进料 Q' : 'Daily Feed'}
-          valueDisplay={`${formatVolumeM3(params.dailyFeedM3, units)}/d`}
+          displayUnit={isImp ? 'gal/d' : 'm³/d'}
+          displayDecimals={isImp ? 0 : 1}
+          toDisplay={isImp ? m3ToGal : undefined}
+          fromDisplay={isImp ? (gal) => gal / GAL_PER_M3 : undefined}
           value={params.dailyFeedM3}
           min={2}
           max={80}
+          step={0.5}
           onChange={(v) => updateParams({ dailyFeedM3: v })}
         />
 
@@ -331,7 +577,10 @@ const BiodigesterSetupTab: React.FC = () => {
             <SliderRow
               testId="slider-tankDiameter"
               label={lang === 'zh' ? '罐径 D' : 'Diameter (D)'}
-              valueDisplay={formatLengthM(params.tankDiameter, units)}
+              displayUnit={isImp ? 'ft' : 'm'}
+              displayDecimals={1}
+              toDisplay={isImp ? mToFt : undefined}
+              fromDisplay={isImp ? ftToM : undefined}
               value={params.tankDiameter}
               min={3.2}
               max={15.0}
@@ -341,7 +590,10 @@ const BiodigesterSetupTab: React.FC = () => {
             <SliderRow
               testId="slider-tankHeight"
               label={lang === 'zh' ? '直筒高 H' : 'Height (H)'}
-              valueDisplay={formatLengthM(params.tankHeight, units)}
+              displayUnit={isImp ? 'ft' : 'm'}
+              displayDecimals={1}
+              toDisplay={isImp ? mToFt : undefined}
+              fromDisplay={isImp ? ftToM : undefined}
               value={params.tankHeight}
               min={3.0}
               max={12.0}
@@ -354,7 +606,7 @@ const BiodigesterSetupTab: React.FC = () => {
             <SliderRow
               testId="slider-targetHrtDays"
               label={lang === 'zh' ? '目标 HRT' : 'Target HRT'}
-              valueDisplay={`${params.targetHrtDays} d`}
+              displayUnit="d"
               value={params.targetHrtDays}
               min={10}
               max={45}
@@ -381,7 +633,7 @@ const BiodigesterSetupTab: React.FC = () => {
         <SliderRow
           testId="slider-liquidFillPct"
           label={lang === 'zh' ? '液位充装率' : 'Fill Level'}
-          valueDisplay={`${params.liquidFillPct}%`}
+          displayUnit="%"
           value={params.liquidFillPct}
           min={65}
           max={88}
@@ -390,7 +642,7 @@ const BiodigesterSetupTab: React.FC = () => {
         <SliderRow
           testId="slider-volatileSolidsKgM3"
           label={lang === 'zh' ? '挥发固含量 VS' : 'Volatile Solids'}
-          valueDisplay={`${params.volatileSolidsKgM3} kg/m³`}
+          displayUnit="kg/m³"
           value={params.volatileSolidsKgM3}
           min={20}
           max={120}
@@ -400,7 +652,10 @@ const BiodigesterSetupTab: React.FC = () => {
         <SliderRow
           testId="slider-operatingTempC"
           label={lang === 'zh' ? '反应温度' : 'Temperature'}
-          valueDisplay={formatTempC(params.operatingTempC, units)}
+          displayUnit={isImp ? '°F' : '°C'}
+          displayDecimals={1}
+          toDisplay={isImp ? cToF : undefined}
+          fromDisplay={isImp ? fToC : undefined}
           value={params.operatingTempC}
           min={32}
           max={58}
@@ -410,13 +665,53 @@ const BiodigesterSetupTab: React.FC = () => {
         <SliderRow
           testId="slider-agitatorRpm"
           label={lang === 'zh' ? '搅拌转速' : 'Agitator'}
-          valueDisplay={`${params.agitatorRpm} rpm`}
+          displayUnit="rpm"
           value={params.agitatorRpm}
           min={6}
           max={48}
           onChange={(v) => updateParams({ agitatorRpm: v })}
         />
       </div>
+
+      <AssumptionsAccordion>
+        <SliderRow
+          label={lang === 'zh' ? '比产气率' : 'Biogas Yield'}
+          displayUnit="Nm³/kg"
+          displayDecimals={2}
+          value={params.biogasYieldNm3PerKgVs}
+          min={0.25}
+          max={0.95}
+          step={0.02}
+          onChange={(v) => updateParams({ biogasYieldNm3PerKgVs: v })}
+        />
+        <SliderRow
+          label={lang === 'zh' ? '甲烷含量 CH₄' : 'CH₄ Fraction'}
+          displayUnit="%"
+          value={params.ch4FractionPct}
+          min={45}
+          max={75}
+          onChange={(v) => updateParams({ ch4FractionPct: v })}
+        />
+        <SliderRow
+          label={lang === 'zh' ? 'CHP 发电效率' : 'CHP Efficiency'}
+          displayUnit="%"
+          value={params.chpEfficiencyPct}
+          min={28}
+          max={46}
+          onChange={(v) => updateParams({ chpEfficiencyPct: v })}
+        />
+        <SliderRow
+          label={lang === 'zh' ? '室外环境温度' : 'Ambient Temp.'}
+          displayUnit={isImp ? '°F' : '°C'}
+          displayDecimals={0}
+          toDisplay={isImp ? cToF : undefined}
+          fromDisplay={isImp ? fToC : undefined}
+          value={params.ambientTempC}
+          min={-15}
+          max={35}
+          onChange={(v) => updateParams({ ambientTempC: v })}
+        />
+      </AssumptionsAccordion>
     </div>
   );
 };
@@ -426,12 +721,16 @@ const CasePackerSetupTab: React.FC = () => {
   const units = useSimulatorStore((s) => s.units);
   const params = useSimulatorStore((s) => s.casePackerParams);
   const updateParams = useSimulatorStore((s) => s.updateCasePackerParams);
+  const setHygienicProfile = useSimulatorStore((s) => s.setHygienicProfile);
   const setPlaybackSpeed = useSimulatorStore((s) => s.setPlaybackSpeed);
   const ui = UI_STRINGS[lang];
   const derived = calculateCasePackerMetrics(params);
+  const isImp = units === 'imperial';
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3">
+      <HygienicProfilePicker />
+
       <div>
         <div className="mb-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
           {ui.presetsTitle}
@@ -444,11 +743,23 @@ const CasePackerSetupTab: React.FC = () => {
               data-preset-id={preset.id}
               onClick={() => {
                 updateParams(preset.params);
+                if (preset.profile) setHygienicProfile(preset.profile);
                 if (preset.playbackSpeed) setPlaybackSpeed(preset.playbackSpeed);
               }}
-              className="rounded-lg border border-slate-200/90 bg-slate-50/70 px-2.5 py-1.5 text-left text-[11px] font-semibold text-slate-700 transition-colors hover:border-sky-400 hover:bg-sky-50 cursor-pointer"
+              className="flex items-center justify-between gap-1.5 rounded-lg border border-slate-200/90 bg-slate-50/70 px-2.5 py-1.5 text-left text-[11px] font-semibold text-slate-700 transition-colors hover:border-sky-400 hover:bg-sky-50 cursor-pointer"
             >
-              {t(preset.name, lang)}
+              <span className="truncate">{t(preset.name, lang)}</span>
+              {preset.profile && (
+                <span
+                  className={`shrink-0 rounded px-1 py-0.2 text-[9px] font-bold ${PROFILE_BADGE_STYLE[preset.profile]}`}
+                >
+                  {preset.profile === 'wet-washdown'
+                    ? 'IP66'
+                    : preset.profile === 'pharma-gmp'
+                      ? 'GMP'
+                      : 'Food'}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -529,7 +840,7 @@ const CasePackerSetupTab: React.FC = () => {
         </div>
       </div>
 
-      {/* Solver */}
+      {/* Solver + OEE + Complete Pack Dimensions (including packHeight) */}
       <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/60 p-2.5">
         <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-white p-0.5">
           <button
@@ -562,7 +873,7 @@ const CasePackerSetupTab: React.FC = () => {
           <SliderRow
             testId="slider-infeedPacksPerMin"
             label={lang === 'zh' ? '进包速度' : 'Pack Infeed'}
-            valueDisplay={`${params.infeedPacksPerMin} ppm`}
+            displayUnit="ppm"
             value={params.infeedPacksPerMin}
             min={20}
             max={360}
@@ -574,7 +885,7 @@ const CasePackerSetupTab: React.FC = () => {
             <SliderRow
               testId="slider-targetCasesPerMin"
               label={lang === 'zh' ? '目标出箱' : 'Target Cases'}
-              valueDisplay={`${params.targetCasesPerMin} cpm`}
+              displayUnit="cpm"
               value={params.targetCasesPerMin}
               min={2}
               max={30}
@@ -594,42 +905,104 @@ const CasePackerSetupTab: React.FC = () => {
         )}
 
         <SliderRow
+          testId="slider-efficiencyPct"
+          label="OEE"
+          displayUnit="%"
+          value={params.efficiencyPct}
+          min={50}
+          max={100}
+          onChange={(v) => updateParams({ efficiencyPct: v })}
+        />
+
+        <SliderRow
           testId="slider-packLength"
           label={lang === 'zh' ? '单包长 L' : 'Pack Length'}
-          valueDisplay={formatLengthMm(params.packLength, units)}
+          displayUnit={isImp ? 'in' : 'mm'}
+          displayDecimals={isImp ? 2 : 0}
+          toDisplay={isImp ? mmToIn : undefined}
+          fromDisplay={isImp ? inToMm : undefined}
           value={params.packLength}
           min={80}
           max={260}
-          step={5}
+          step={1}
           onChange={(v) => updateParams({ packLength: v })}
         />
         <SliderRow
           testId="slider-packWidth"
           label={lang === 'zh' ? '单包宽 W' : 'Pack Width'}
-          valueDisplay={formatLengthMm(params.packWidth, units)}
+          displayUnit={isImp ? 'in' : 'mm'}
+          displayDecimals={isImp ? 2 : 0}
+          toDisplay={isImp ? mmToIn : undefined}
+          fromDisplay={isImp ? inToMm : undefined}
           value={params.packWidth}
           min={40}
           max={160}
-          step={2}
+          step={1}
           onChange={(v) => updateParams({ packWidth: v })}
         />
+        <SliderRow
+          testId="slider-packHeight"
+          label={lang === 'zh' ? '单包高 H' : 'Pack Height'}
+          displayUnit={isImp ? 'in' : 'mm'}
+          displayDecimals={isImp ? 2 : 0}
+          toDisplay={isImp ? mmToIn : undefined}
+          fromDisplay={isImp ? inToMm : undefined}
+          value={params.packHeight}
+          min={15}
+          max={100}
+          step={1}
+          onChange={(v) => updateParams({ packHeight: v })}
+        />
       </div>
+
+      <AssumptionsAccordion>
+        <div className="flex items-center justify-between text-[10px] font-semibold text-slate-600">
+          <span>{lang === 'zh' ? '班次时长' : 'Shift Hours'}</span>
+          <div className="flex gap-1">
+            {[8, 10, 12].map((h) => (
+              <button
+                key={h}
+                type="button"
+                onClick={() => updateParams({ shiftHours: h })}
+                className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold cursor-pointer ${
+                  params.shiftHours === h
+                    ? 'bg-sky-600 text-white'
+                    : 'border border-slate-200 bg-white text-slate-600'
+                }`}
+              >
+                {h}h
+              </button>
+            ))}
+          </div>
+        </div>
+        <SliderRow
+          label={lang === 'zh' ? '纸箱内间隙' : 'Carton Clearance'}
+          displayUnit="mm"
+          value={params.cartonClearanceMm}
+          min={2}
+          max={20}
+          onChange={(v) => updateParams({ cartonClearanceMm: v })}
+        />
+        <SliderRow
+          label={lang === 'zh' ? '纸板库容量' : 'Blank Magazine'}
+          displayUnit="pcs"
+          value={params.magazineCapacityBlanks}
+          min={80}
+          max={400}
+          step={10}
+          onChange={(v) => updateParams({ magazineCapacityBlanks: v })}
+        />
+      </AssumptionsAccordion>
     </div>
   );
 };
 
-const ViewTabContent: React.FC = () => {
+const ViewTabContent: React.FC<{ descriptor: ActiveEquipmentDescriptor }> = ({ descriptor }) => {
   const equipmentId = useSimulatorStore((s) => s.equipmentId);
   const lang = useSimulatorStore((s) => s.lang);
   const units = useSimulatorStore((s) => s.units);
-  const showSpecPins = useSimulatorStore((s) => s.showSpecPins);
-  const setShowSpecPins = useSimulatorStore((s) => s.setShowSpecPins);
-  const showPorts = useSimulatorStore((s) => s.showPorts);
-  const setShowPorts = useSimulatorStore((s) => s.setShowPorts);
-  const showOperatorAccess = useSimulatorStore((s) => s.showOperatorAccess);
-  const setShowOperatorAccess = useSimulatorStore((s) => s.setShowOperatorAccess);
-  const serviceAccessMode = useSimulatorStore((s) => s.serviceAccessMode);
-  const setServiceAccessMode = useSimulatorStore((s) => s.setServiceAccessMode);
+  const includeClearanceInExport = useSimulatorStore((s) => s.includeClearanceInExport);
+  const setIncludeClearanceInExport = useSimulatorStore((s) => s.setIncludeClearanceInExport);
   const setSelectedSpecId = useSimulatorStore((s) => s.setSelectedSpecId);
 
   const fw = useSimulatorStore((s) => s.flowWrapperParams);
@@ -649,178 +1022,65 @@ const ViewTabContent: React.FC = () => {
     else updCp({ explode: pct });
   };
 
-  const accessItems: Array<{
-    code: string;
-    specId: string;
-    title: string;
-    clearance: string;
-    badgeColor: string;
-  }> =
-    equipmentId === 'flow-wrapper'
-      ? [
-          {
-            code: 'A1',
-            specId: 'infeed-conveyor',
-            title: lang === 'zh' ? '进料放料与快拆推指' : 'Infeed & Quick-Lug Access',
-            clearance: `${formatLengthM(0.9, units)} deck · ≥ ${formatLengthM(0.9, units)} aisle`,
-            badgeColor: 'bg-sky-600',
-          },
-          {
-            code: 'A2',
-            specId: 'film-unwind',
-            title: lang === 'zh' ? '胸高上膜与接膜切刀台' : 'Film Roll & Splicing Table',
-            clearance: `${formatLengthM(1.44, units)} chuck · +${formatLengthM(0.48, units)} pull`,
-            badgeColor: 'bg-teal-600',
-          },
-          {
-            code: 'A2+',
-            specId: 'safety-guarding',
-            title: lang === 'zh' ? '鸥翼防护罩上翻清障' : 'Gull-Wing Hood Jam Clear',
-            clearance: `Max H ${formatLengthM(1.92, units)} · STO PLe`,
-            badgeColor: 'bg-teal-600',
-          },
-          {
-            code: 'A3',
-            specId: 'hmi-arm',
-            title: lang === 'zh' ? '270° 旋转HMI与出料抽检' : '270° Swivel HMI & Pack QC',
-            clearance: `HMI ${formatLengthM(1.47, units)} · Deck ${formatLengthM(0.9, units)}`,
-            badgeColor: 'bg-sky-600',
-          },
-          {
-            code: 'M1',
-            specId: 'frame-cabinet',
-            title: lang === 'zh' ? '后置电控柜对开门检修' : 'Rear Servo Cabinet Doors',
-            clearance: `${formatLengthM(0.54, units)} door · ≥ ${formatLengthM(1.0, units)} IEC 60204`,
-            badgeColor: 'bg-amber-600',
-          },
-        ]
-      : equipmentId === 'case-packer'
-        ? [
-            {
-              code: 'A1',
-              specId: 'blank-magazine',
-              title: lang === 'zh' ? '倾斜纸板仓人工补箱' : 'Blank Carton Magazine Refill',
-              clearance: `${formatLengthM(1.06, units)} load · ≥ ${formatLengthM(0.95, units)} aisle`,
-              badgeColor: 'bg-teal-600',
-            },
-            {
-              code: 'A2',
-              specId: 'hmi-beacon',
-              title: lang === 'zh' ? '旋转HMI与前安全门清障' : 'HMI & Front Guard Access',
-              clearance: `HMI ${formatLengthM(1.36, units)} · STO Interlock`,
-              badgeColor: 'bg-sky-600',
-            },
-            {
-              code: 'M1',
-              specId: 'portal-frame',
-              title: lang === 'zh' ? '后置运动控制柜检修' : 'Rear Motion Cabinet Service',
-              clearance: `≥ ${formatLengthM(1.0, units)} IEC 60204-1`,
-              badgeColor: 'bg-amber-600',
-            },
-          ]
-        : [
-            {
-              code: 'A1',
-              specId: 'feed-manifold',
-              title: lang === 'zh' ? '进料螺杆泵定子拔出检修' : 'Feed Pump Stator Pull-Out',
-              clearance: `≥ ${formatLengthM(1.2, units)} axial service`,
-              badgeColor: 'bg-sky-600',
-            },
-            {
-              code: 'M1',
-              specId: 'insulated-shell',
-              title: lang === 'zh' ? 'DN600 侧人孔与爬梯通道' : 'DN600 Manway & Ladder Access',
-              clearance: `≥ ${formatLengthM(1.2, units)} rescue zone`,
-              badgeColor: 'bg-amber-600',
-            },
-            {
-              code: 'A2',
-              specId: 'effluent-gas-skid',
-              title: lang === 'zh' ? '沼气冷凝罐排污与取样' : 'Condensate Drain & Sampling',
-              clearance: `≥ ${formatLengthM(0.9, units)} perimeter`,
-              badgeColor: 'bg-teal-600',
-            },
-          ];
-
   return (
     <div className="space-y-3.5">
-      {/* Ergonomics & Accessibility Card */}
+      {/* Clearance Audit List (single-source toggle lives in bottom PlaybackBar) */}
       <div className="space-y-2 rounded-xl border border-sky-200/90 bg-sky-50/55 p-2.5">
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-bold tracking-wider text-sky-900 uppercase">
-            {lang === 'zh' ? '人机交互与可达性 (Accessibility)' : 'Operator & Accessibility'}
+            {lang === 'zh' ? '检修与可达性审计' : 'Clearance Audit'}
+          </span>
+          <span className="font-mono text-[9.5px] font-bold text-sky-700">
+            {formatLengthM(descriptor.serviceEnvelope.lengthM, units)}×
+            {formatLengthM(descriptor.serviceEnvelope.widthM, units)}
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-1">
-          <button
-            type="button"
-            data-testid="panel-toggle-operator"
-            onClick={() => setShowOperatorAccess(!showOperatorAccess)}
-            className={`rounded-lg border px-2 py-1 text-[10px] font-bold cursor-pointer ${
-              showOperatorAccess
-                ? 'border-sky-600 bg-sky-600 text-white'
-                : 'border-slate-200 bg-white text-slate-600 hover:border-sky-300'
-            }`}
-          >
-            {lang === 'zh'
-              ? showOperatorAccess
-                ? '✓ 操作员与分区'
-                : '显示人机分区'
-              : showOperatorAccess
-                ? '✓ Operator ON'
-                : 'Show Operator'}
-          </button>
-          <button
-            type="button"
-            data-testid="panel-toggle-service-doors"
-            onClick={() => {
-              const next = !serviceAccessMode;
-              setServiceAccessMode(next);
-              if (next && !showOperatorAccess) setShowOperatorAccess(true);
-            }}
-            className={`rounded-lg border px-2 py-1 text-[10px] font-bold cursor-pointer ${
-              serviceAccessMode
-                ? 'border-amber-600 bg-amber-500 text-white'
-                : 'border-slate-200 bg-white text-slate-700 hover:border-amber-400'
-            }`}
-          >
-            {lang === 'zh'
-              ? serviceAccessMode
-                ? '✓ 护罩/柜门已开'
-                : '打开护罩/检修门'
-              : serviceAccessMode
-                ? '✓ Doors Open'
-                : 'Open Guards/Doors'}
-          </button>
+        <div className="space-y-1">
+          {descriptor.clearanceZones.map((zone) => {
+            const badgeColor =
+              zone.tone === 'maintenance'
+                ? 'bg-amber-600'
+                : zone.tone === 'changeover'
+                  ? 'bg-teal-600'
+                  : 'bg-sky-600';
+            return (
+              <button
+                key={zone.code}
+                type="button"
+                onClick={() => setSelectedSpecId(zone.specId)}
+                className="flex w-full items-start gap-1.5 rounded-lg border border-slate-200/80 bg-white/90 px-2 py-1.5 text-left transition-colors hover:border-sky-400 cursor-pointer"
+              >
+                <span
+                  className={`mt-0.5 shrink-0 rounded px-1 py-0.5 font-mono text-[9px] font-extrabold text-white ${badgeColor}`}
+                >
+                  {zone.code}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[10px] font-bold text-slate-800">
+                    {t(zone.title, lang)}
+                  </span>
+                  <span className="block truncate font-mono text-[9px] text-slate-500">
+                    {t(zone.clearanceNote, lang)}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
         </div>
 
-        <div className="space-y-1 pt-0.5">
-          {accessItems.map((item) => (
-            <button
-              key={item.code}
-              type="button"
-              onClick={() => setSelectedSpecId(item.specId)}
-              className="flex w-full items-start gap-1.5 rounded-lg border border-slate-200/80 bg-white/90 px-2 py-1.5 text-left transition-colors hover:border-sky-400 cursor-pointer"
-            >
-              <span
-                className={`mt-0.5 shrink-0 rounded px-1 py-0.5 font-mono text-[9px] font-extrabold text-white ${item.badgeColor}`}
-              >
-                {item.code}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[10px] font-bold text-slate-800">
-                  {item.title}
-                </span>
-                <span className="block truncate font-mono text-[9px] text-slate-500">
-                  {item.clearance}
-                </span>
-              </span>
-            </button>
-          ))}
-        </div>
+        <label className="flex items-center gap-2 pt-0.5 text-[10.5px] font-medium text-sky-950 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={includeClearanceInExport}
+            onChange={(e) => setIncludeClearanceInExport(e.target.checked)}
+            className="rounded accent-sky-600"
+          />
+          <span>{ui.includeClearanceZones}</span>
+        </label>
       </div>
 
+      {/* Exploded View */}
       <div className="space-y-2.5 rounded-xl border border-slate-200/80 bg-slate-50/60 p-2.5">
         <div className="flex items-center justify-between gap-1">
           <span className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">
@@ -847,21 +1107,27 @@ const ViewTabContent: React.FC = () => {
         <SliderRow
           testId="slider-explode"
           label={lang === 'zh' ? '拆解程度' : 'Separation'}
-          valueDisplay={`${explodeVal}%`}
+          displayUnit="%"
           value={explodeVal}
           min={0}
           max={100}
           onChange={setExplode}
         />
+        <p className="text-[9.5px] text-slate-500">
+          {lang === 'zh'
+            ? '注：爆炸拆解仅用于结构检视，不会改变外廓物理尺寸。'
+            : 'Visual only — does not alter reported physical machine footprint.'}
+        </p>
       </div>
 
+      {/* Opacity / Cutaway Controls */}
       <div className="space-y-2.5">
         {equipmentId === 'flow-wrapper' && (
           <>
             <SliderRow
               testId="slider-guardOpacity"
               label={ui.guardOpacityLabel}
-              valueDisplay={`${fw.guardOpacity}%`}
+              displayUnit="%"
               value={fw.guardOpacity}
               min={0}
               max={100}
@@ -870,7 +1136,7 @@ const ViewTabContent: React.FC = () => {
             <SliderRow
               testId="slider-filmOpacity"
               label={lang === 'zh' ? '包装膜透明度' : 'Film Opacity'}
-              valueDisplay={`${fw.filmOpacity}%`}
+              displayUnit="%"
               value={fw.filmOpacity}
               min={0}
               max={100}
@@ -884,7 +1150,7 @@ const ViewTabContent: React.FC = () => {
             <SliderRow
               testId="slider-cutawayAngleDeg"
               label={lang === 'zh' ? '实心半剖角 (θ)' : 'Cutaway Angle (θ)'}
-              valueDisplay={`${bio.cutawayAngleDeg}°`}
+              displayUnit="°"
               value={bio.cutawayAngleDeg}
               min={0}
               max={210}
@@ -894,7 +1160,7 @@ const ViewTabContent: React.FC = () => {
             <SliderRow
               testId="slider-guardOpacity"
               label={lang === 'zh' ? '双膜穹顶透明度' : 'Dome Opacity'}
-              valueDisplay={`${bio.guardOpacity}%`}
+              displayUnit="%"
               value={bio.guardOpacity}
               min={0}
               max={100}
@@ -908,7 +1174,7 @@ const ViewTabContent: React.FC = () => {
             <SliderRow
               testId="slider-guardOpacity"
               label={ui.guardOpacityLabel}
-              valueDisplay={`${cp.guardOpacity}%`}
+              displayUnit="%"
               value={cp.guardOpacity}
               min={0}
               max={100}
@@ -917,7 +1183,7 @@ const ViewTabContent: React.FC = () => {
             <SliderRow
               testId="slider-caseOpacity"
               label={lang === 'zh' ? '纸箱透明度' : 'Carton Opacity'}
-              valueDisplay={`${cp.caseOpacity}%`}
+              displayUnit="%"
               value={cp.caseOpacity}
               min={20}
               max={100}
@@ -926,44 +1192,88 @@ const ViewTabContent: React.FC = () => {
           </>
         )}
       </div>
-
-      <div className="space-y-1.5 border-t border-slate-200 pt-2.5 text-[11px] text-slate-700">
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={showSpecPins}
-            onChange={(e) => setShowSpecPins(e.target.checked)}
-            className="rounded accent-sky-600"
-          />
-          <span>{ui.showSpecPins}</span>
-        </label>
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={showPorts}
-            onChange={(e) => setShowPorts(e.target.checked)}
-            className="rounded accent-sky-600"
-          />
-          <span>{ui.showPorts}</span>
-        </label>
-      </div>
     </div>
   );
 };
 
-const SpecsTabContent: React.FC<{
-  specs: readonly SubassemblySpec[];
-  ports: readonly EquipmentPort[];
-}> = ({ specs, ports }) => {
+const SpecsTabContent: React.FC<{ descriptor: ActiveEquipmentDescriptor }> = ({ descriptor }) => {
   const lang = useSimulatorStore((s) => s.lang);
+  const units = useSimulatorStore((s) => s.units);
   const selectedSpecId = useSimulatorStore((s) => s.selectedSpecId);
   const setSelectedSpecId = useSimulatorStore((s) => s.setSelectedSpecId);
+  const projectMeta = useSimulatorStore((s) => s.projectMeta);
+  const getShareableUrl = useSimulatorStore((s) => s.getShareableUrl);
+  const [copiedMode, setCopiedMode] = useState<'md' | 'tsv' | null>(null);
   const ui = UI_STRINGS[lang];
+
+  const payload: SpecExportPayload = {
+    equipmentId: descriptor.equipmentId,
+    code: descriptor.code,
+    title: descriptor.title,
+    hygienicProfile: descriptor.hygienicProfile,
+    flowDirection: descriptor.flowDirection,
+    solverSummary: descriptor.solverSummary,
+    lang,
+    units,
+    projectMeta,
+    envelope: descriptor.envelope,
+    serviceEnvelope: descriptor.serviceEnvelope,
+    metrics: descriptor.metrics,
+    utilities: descriptor.utilities,
+    warnings: descriptor.warnings,
+    ports: descriptor.ports,
+    specs: descriptor.specs,
+    assumptions: descriptor.assumptions,
+    shareUrl: getShareableUrl(),
+  };
+
+  const handleCopy = async (mode: 'md' | 'tsv') => {
+    const content =
+      mode === 'md' ? buildMarkdownSpecSnippet(payload) : buildExcelTsvTable(payload);
+    await copyTextToClipboard(content);
+    setCopiedMode(mode);
+    window.setTimeout(() => setCopiedMode(null), 1800);
+  };
 
   return (
     <div className="space-y-3">
+      {/* Clipboard Feeder Buttons (paste into any custom Word URS / Excel template) */}
+      <div className="grid grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          data-testid="specs-copy-md-btn"
+          onClick={() => handleCopy('md')}
+          className={`flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[10px] font-bold transition-colors cursor-pointer ${
+            copiedMode === 'md'
+              ? 'border-emerald-400 bg-emerald-50 text-emerald-700'
+              : 'border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100'
+          }`}
+        >
+          {copiedMode === 'md' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+          <span>{copiedMode === 'md' ? ui.copied : ui.copySpecMd}</span>
+        </button>
+        <button
+          type="button"
+          data-testid="specs-copy-tsv-btn"
+          onClick={() => handleCopy('tsv')}
+          className={`flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[10px] font-bold transition-colors cursor-pointer ${
+            copiedMode === 'tsv'
+              ? 'border-emerald-400 bg-emerald-50 text-emerald-700'
+              : 'border-slate-300 bg-white text-slate-700 hover:border-emerald-400 hover:bg-emerald-50'
+          }`}
+        >
+          {copiedMode === 'tsv' ? (
+            <Check className="h-3 w-3" />
+          ) : (
+            <FileSpreadsheet className="h-3 w-3 text-emerald-600" />
+          )}
+          <span>{copiedMode === 'tsv' ? ui.copied : ui.copyExcelTsv}</span>
+        </button>
+      </div>
+
+      {/* Subassembly List */}
       <div className="space-y-1">
-        {specs.map((spec) => {
+        {descriptor.specs.map((spec) => {
           const isSelected = spec.id === selectedSpecId;
           return (
             <button
@@ -990,24 +1300,58 @@ const SpecsTabContent: React.FC<{
         })}
       </div>
 
+      {/* ROM Preliminary Utilities */}
+      <div className="space-y-1.5 border-t border-slate-200 pt-2.5">
+        <div className="flex items-center justify-between text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+          <span>{ui.romUtilitiesTitle}</span>
+          <span className="rounded bg-sky-100 px-1 py-0.2 text-[9px] text-sky-700">
+            {ui.romBadge}
+          </span>
+        </div>
+        {descriptor.utilities.map((u) => (
+          <div
+            key={u.id}
+            className="rounded-lg border border-slate-200/80 bg-slate-50/70 px-2 py-1.5 text-[10px]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-slate-600">{t(u.label, lang)}</span>
+              <span className="font-mono font-bold text-slate-900">
+                {units === 'imperial' ? u.imperialValue : u.metricValue}
+              </span>
+            </div>
+            {u.basisNote && (
+              <div className="mt-0.5 text-[9.5px] text-slate-500">{t(u.basisNote, lang)}</div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* Humanized Unit-Aware Line Tie-In Ports */}
       <div className="space-y-1.5 border-t border-slate-200 pt-2.5">
         <div className="flex items-center gap-1 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
           <GitCommitHorizontal className="h-3 w-3 text-sky-600" />
           <span>{ui.portsSectionTitle}</span>
         </div>
-        {ports.map((port) => (
+        {descriptor.ports.map((port) => (
           <div
             key={port.id}
             data-port-card={port.id}
             className="rounded-lg border border-slate-200/80 bg-slate-50/70 px-2 py-1.5 text-[10px]"
           >
-            <div className="flex items-center justify-between font-semibold text-slate-800">
+            <div className="flex items-center justify-between gap-1 font-semibold text-slate-800">
               <span>{t(port.label, lang)}</span>
-              <span className="font-mono text-slate-500">{port.media}</span>
+              <span className="truncate font-normal text-slate-500">
+                {port.mediaLabel ? t(port.mediaLabel, lang) : port.media}
+              </span>
             </div>
-            <div className="mt-0.5 font-mono text-slate-500">
-              [{port.position.map((v) => v.toFixed(2)).join(', ')}] m
+            <div className="mt-0.5 font-mono text-slate-600">
+              {formatCoord3M(port.position, units)}
             </div>
+            {port.connectionSpec && (
+              <div className="mt-0.5 text-[9.5px] text-slate-500">
+                {t(port.connectionSpec, lang)}
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -1015,7 +1359,7 @@ const SpecsTabContent: React.FC<{
   );
 };
 
-export const ControlPanel: React.FC<ControlPanelProps> = ({ specs, ports }) => {
+export const ControlPanel: React.FC<ControlPanelProps> = ({ descriptor }) => {
   const equipmentId = useSimulatorStore((s) => s.equipmentId);
   const lang = useSimulatorStore((s) => s.lang);
   const drawerOpen = useSimulatorStore((s) => s.drawerOpen);
@@ -1024,6 +1368,13 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({ specs, ports }) => {
   const setActiveTab = useSimulatorStore((s) => s.setActiveDrawerTab);
   const resetDefaults = useSimulatorStore((s) => s.resetActiveEquipmentParams);
   const ui = UI_STRINGS[lang];
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTop = 0;
+    }
+  }, [activeTab, equipmentId]);
 
   if (!drawerOpen) {
     return (
@@ -1060,7 +1411,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({ specs, ports }) => {
   return (
     <aside
       data-testid="control-panel"
-      className="pointer-events-auto absolute top-[58px] bottom-[68px] left-3 z-30 flex w-[280px] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white/90 shadow-lg backdrop-blur-md"
+      className="pointer-events-auto absolute top-[58px] bottom-[68px] left-3 z-30 flex w-[288px] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white/90 shadow-lg backdrop-blur-md"
     >
       {/* Tab Bar + Collapse Button */}
       <div className="flex items-center justify-between gap-1 border-b border-slate-200/80 px-2 py-1.5">
@@ -1094,15 +1445,15 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({ specs, ports }) => {
       </div>
 
       {/* Scrollable Tab Body */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden p-3">
+      <div ref={scrollBodyRef} className="flex-1 overflow-y-auto overflow-x-hidden p-3">
         {activeTab === 'setup' && equipmentId === 'flow-wrapper' && <FlowWrapperSetupTab />}
         {activeTab === 'setup' && equipmentId === 'biodigester' && <BiodigesterSetupTab />}
         {activeTab === 'setup' && equipmentId === 'case-packer' && <CasePackerSetupTab />}
-        {activeTab === 'view' && <ViewTabContent />}
-        {activeTab === 'specs' && <SpecsTabContent specs={specs} ports={ports} />}
+        {activeTab === 'view' && <ViewTabContent descriptor={descriptor} />}
+        {activeTab === 'specs' && <SpecsTabContent descriptor={descriptor} />}
       </div>
 
-      {/* Subtle Footer Reset */}
+      {/* Footer Reset */}
       <div className="border-t border-slate-200/80 px-3 py-2">
         <button
           type="button"

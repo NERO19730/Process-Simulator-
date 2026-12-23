@@ -1,9 +1,17 @@
-import type { MetricCardData, SoftWarning } from '../../core/types';
+import type {
+  AssumptionSummaryItem,
+  MetricCardData,
+  SoftWarning,
+  UtilityEstimateItem,
+} from '../../core/types';
 import {
+  formatAirFlowNlMin,
+  formatElecKw,
   formatEnvelopeM,
   formatLengthMm,
   formatNumber,
   formatWebSpeedMpm,
+  formatWeightKg,
 } from '../../core/units';
 import { getFlowWrapperEnvelope, type FlowWrapperParams } from './schema';
 
@@ -23,10 +31,19 @@ export interface FlowWrapperDerivedMetrics {
   cycleTimeSec: number;
   /** Minimum flat film roll width in mm: 2*(W_prod + H_prod) + W_finSeal (+ gusset allowance if gusseted) */
   filmWidthMm: number;
-  /** Effective 8-hour shift output in packs: R * 60 * 8 * eta */
+  /** Effective shift output in packs: R * 60 * shiftHours * eta */
   effectiveShiftPacks: number;
-  /** Theoretical 100% 8-hour output in packs: R * 60 * 8 */
+  /** Theoretical 100% shift output in packs: R * 60 * shiftHours */
   theoreticalShiftPacks: number;
+  /** ROM utility & workload estimates */
+  estElectricalKw: number;
+  estAirNlMin: number;
+  estDryWeightKg: number;
+  shiftFilmMeters: number;
+  filmRollsPerShift: number;
+  rollChangeIntervalMin: number;
+  utilities: UtilityEstimateItem[];
+  assumptions: AssumptionSummaryItem[];
   /** Soft engineering advisories */
   warnings: SoftWarning[];
   /** Formatted KPI cards for MetricsBar & 4-View Engineering Sheet */
@@ -37,19 +54,23 @@ export function calculateFlowWrapperMetrics(
   params: FlowWrapperParams,
 ): FlowWrapperDerivedMetrics {
   const eta = Math.max(0.5, Math.min(1.0, params.efficiencyPct / 100));
+  const shiftHours = Math.max(4, Math.min(24, params.shiftHours ?? 8));
+  const endSealMm = Math.max(8, Math.min(30, params.endSealMm ?? DEFAULT_END_SEAL_MM));
+  const finSealMm = Math.max(12, Math.min(40, params.finSealMm ?? DEFAULT_FIN_SEAL_MM));
+  const rollLengthM = Math.max(500, Math.min(5000, params.rollLengthM ?? 2000));
 
   let rawSolvedSpeedPpm = params.speedPpm;
   let effectiveSpeedPpm = params.speedPpm;
 
   if (params.solverMode === 'byShiftOutput') {
-    // Q_8h = R * 60 * 8 * eta  =>  R = Q_8h / (480 * eta)
-    rawSolvedSpeedPpm = params.targetShiftPacks / (480 * eta);
+    // Q_shift = R * 60 * shiftHours * eta  =>  R = Q_shift / (60 * shiftHours * eta)
+    rawSolvedSpeedPpm = params.targetShiftPacks / (60 * shiftHours * eta);
     effectiveSpeedPpm = Math.min(300, Math.max(20, rawSolvedSpeedPpm));
   }
 
-  // Section 3.2 Core Formulas
+  // Core Kinematics & Film Sizing
   const bagPitchMm =
-    params.productLength + 2 * params.productHeight + 2 * DEFAULT_END_SEAL_MM;
+    params.productLength + 2 * params.productHeight + 2 * endSealMm;
 
   const filmWebSpeedMpm = (effectiveSpeedPpm * bagPitchMm) / 1000;
 
@@ -58,11 +79,65 @@ export function calculateFlowWrapperMetrics(
   const gussetExtraMm = params.sealStyle === 'gusseted' ? 12 : 0;
   const filmWidthMm =
     2 * (params.productWidth + params.productHeight) +
-    DEFAULT_FIN_SEAL_MM +
+    finSealMm +
     gussetExtraMm;
 
-  const theoreticalShiftPacks = Math.round(effectiveSpeedPpm * 60 * 8);
-  const effectiveShiftPacks = Math.round(effectiveSpeedPpm * 60 * 8 * eta);
+  const theoreticalShiftPacks = Math.round(effectiveSpeedPpm * 60 * shiftHours);
+  const effectiveShiftPacks = Math.round(effectiveSpeedPpm * 60 * shiftHours * eta);
+
+  const envelope = getFlowWrapperEnvelope(params);
+
+  // ROM Utilities, Machine Weight & Consumables Cadence
+  const estElectricalKw = Number(
+    (3.8 + (effectiveSpeedPpm / 300) * 3.2 + (filmWidthMm / 500) * 1.0).toFixed(1),
+  );
+  const estAirNlMin = Math.round(
+    45 + (params.sealStyle === 'gusseted' ? 40 : 0) + (effectiveSpeedPpm / 300) * 35,
+  );
+  const estDryWeightKg = Math.round(1150 + (envelope.lengthM - 4.2) * 180);
+  const shiftFilmMeters = Math.round(filmWebSpeedMpm * 60 * shiftHours * eta);
+  const filmRollsPerShift = Number((shiftFilmMeters / rollLengthM).toFixed(1));
+  const rollChangeIntervalMin = Math.round(rollLengthM / Math.max(1, filmWebSpeedMpm));
+
+  const utilities: UtilityEstimateItem[] = [
+    {
+      id: 'electrical',
+      label: { en: 'Connected Power', zh: '装机参考电功率' },
+      metricValue: formatElecKw(estElectricalKw, 'metric'),
+      imperialValue: formatElecKw(estElectricalKw, 'imperial'),
+      basisNote: { en: '380–480V / 3Ph / 50–60Hz', zh: '380–480V / 三相 / 50–60Hz' },
+    },
+    {
+      id: 'compressed-air',
+      label: { en: 'Compressed Air (@6 bar)', zh: '压缩空气耗量 (@6 bar)' },
+      metricValue: formatAirFlowNlMin(estAirNlMin, 'metric'),
+      imperialValue: formatAirFlowNlMin(estAirNlMin, 'imperial'),
+      basisNote: { en: 'Dry oil-free ISO 8573-1', zh: '干燥无油 ISO 8573-1' },
+    },
+    {
+      id: 'weight',
+      label: { en: 'Est. Dry Weight', zh: '估算设备空重' },
+      metricValue: formatWeightKg(estDryWeightKg, 'metric'),
+      imperialValue: formatWeightKg(estDryWeightKg, 'imperial'),
+      basisNote: { en: 'Static floor load basis', zh: '静态楼板载荷参考' },
+    },
+    {
+      id: 'film-rolls',
+      label: { en: `Film Rolls / ${shiftHours}h Shift`, zh: `膜卷消耗 / ${shiftHours}h 班` },
+      metricValue: `${filmRollsPerShift} rolls (~${rollChangeIntervalMin} min/roll)`,
+      imperialValue: `${filmRollsPerShift} rolls (~${rollChangeIntervalMin} min/roll)`,
+      basisNote: { en: `${formatNumber(shiftFilmMeters)} m/shift (${rollLengthM} m/roll)`, zh: `${formatNumber(shiftFilmMeters)} 米/班 (${rollLengthM} 米/卷)` },
+    },
+  ];
+
+  const assumptions: AssumptionSummaryItem[] = [
+    { label: { en: 'Shift Duration', zh: '班次时长' }, value: `${shiftHours} h` },
+    { label: { en: 'End-Seal Allowance', zh: '单端横封边' }, value: `${endSealMm} mm × 2` },
+    { label: { en: 'Fin-Seal Lap', zh: '纵封搭接边' }, value: `${finSealMm} mm` },
+    { label: { en: 'Gusset Tuck Allowance', zh: '插角袋折边余量' }, value: params.sealStyle === 'gusseted' ? '12 mm' : '0 mm' },
+    { label: { en: 'Film Roll Length', zh: '单卷膜长' }, value: `${formatNumber(rollLengthM)} m` },
+    { label: { en: 'Efficiency (OEE)', zh: '综合效率 (OEE)' }, value: `${params.efficiencyPct}%` },
+  ];
 
   const warnings: SoftWarning[] = [];
 
@@ -75,8 +150,8 @@ export function calculateFlowWrapperMetrics(
         zh: '目标班产超出单通道 300 包/分上限',
       },
       detail: {
-        en: `Requires ${rawSolvedSpeedPpm.toFixed(0)} ppm @ ${params.efficiencyPct}% OEE; clamped to 300 ppm. Consider twin-lane HFFS or box-motion long-dwell jaws.`,
-        zh: `按 ${params.efficiencyPct}% OEE 反推需 ${rawSolvedSpeedPpm.toFixed(0)} 包/分，已钳制在 300 包/分；建议双通道并联或长停留往复式横封。`,
+        en: `Requires ${rawSolvedSpeedPpm.toFixed(0)} ppm @ ${params.efficiencyPct}% OEE (${shiftHours}h shift); clamped to 300 ppm. Consider twin-lane HFFS or box-motion long-dwell jaws.`,
+        zh: `按 ${params.efficiencyPct}% OEE (${shiftHours}h 班) 反推需 ${rawSolvedSpeedPpm.toFixed(0)} 包/分，已钳制在 300 包/分；建议双通道并联或长停留往复式横封。`,
       },
     });
   } else if (params.solverMode === 'byShiftOutput' && rawSolvedSpeedPpm < 20) {
@@ -139,8 +214,6 @@ export function calculateFlowWrapperMetrics(
     });
   }
 
-  const envelope = getFlowWrapperEnvelope(params);
-
   const cards: MetricCardData[] = [
     {
       id: 'operating-speed',
@@ -155,7 +228,7 @@ export function calculateFlowWrapperMetrics(
     },
     {
       id: 'shift-output',
-      label: { en: '8h Effective Output', zh: '8小时有效班产' },
+      label: { en: `${shiftHours}h Effective Output`, zh: `${shiftHours}小时有效班产` },
       metricValue: `${formatNumber(effectiveShiftPacks)} pks`,
       imperialValue: `${formatNumber(effectiveShiftPacks)} pks`,
       sublabel: {
@@ -170,12 +243,12 @@ export function calculateFlowWrapperMetrics(
       metricValue: formatLengthMm(bagPitchMm, 'metric'),
       imperialValue: formatLengthMm(bagPitchMm, 'imperial'),
       sublabel: {
-        en: `End seal 2×${DEFAULT_END_SEAL_MM} mm`,
-        zh: `含两端横封边 2×${DEFAULT_END_SEAL_MM} mm`,
+        en: `End seal 2×${endSealMm} mm`,
+        zh: `含两端横封边 2×${endSealMm} mm`,
       },
       imperialSublabel: {
-        en: `End seal 2×${formatLengthMm(DEFAULT_END_SEAL_MM, 'imperial')}`,
-        zh: `含两端横封边 2×${formatLengthMm(DEFAULT_END_SEAL_MM, 'imperial')}`,
+        en: `End seal 2×${formatLengthMm(endSealMm, 'imperial')}`,
+        zh: `含两端横封边 2×${formatLengthMm(endSealMm, 'imperial')}`,
       },
     },
     {
@@ -194,18 +267,18 @@ export function calculateFlowWrapperMetrics(
       metricValue: formatLengthMm(filmWidthMm, 'metric'),
       imperialValue: formatLengthMm(filmWidthMm, 'imperial'),
       sublabel: {
-        en: params.sealStyle === 'gusseted' ? 'Includes gusset tuck' : `Fin seal ${DEFAULT_FIN_SEAL_MM} mm`,
-        zh: params.sealStyle === 'gusseted' ? '含插角折叠余量' : `含纵封搭接 ${DEFAULT_FIN_SEAL_MM} mm`,
+        en: params.sealStyle === 'gusseted' ? 'Includes gusset tuck' : `Fin seal ${finSealMm} mm`,
+        zh: params.sealStyle === 'gusseted' ? '含插角折叠余量' : `含纵封搭接 ${finSealMm} mm`,
       },
       imperialSublabel: {
         en:
           params.sealStyle === 'gusseted'
             ? 'Includes gusset tuck'
-            : `Fin seal ${formatLengthMm(DEFAULT_FIN_SEAL_MM, 'imperial')}`,
+            : `Fin seal ${formatLengthMm(finSealMm, 'imperial')}`,
         zh:
           params.sealStyle === 'gusseted'
             ? '含插角折叠余量'
-            : `含纵封搭接 ${formatLengthMm(DEFAULT_FIN_SEAL_MM, 'imperial')}`,
+            : `含纵封搭接 ${formatLengthMm(finSealMm, 'imperial')}`,
       },
     },
     {
@@ -238,6 +311,14 @@ export function calculateFlowWrapperMetrics(
     filmWidthMm,
     effectiveShiftPacks,
     theoreticalShiftPacks,
+    estElectricalKw,
+    estAirNlMin,
+    estDryWeightKg,
+    shiftFilmMeters,
+    filmRollsPerShift,
+    rollChangeIntervalMin,
+    utilities,
+    assumptions,
     warnings,
     cards,
   };

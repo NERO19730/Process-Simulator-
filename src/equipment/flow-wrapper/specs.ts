@@ -240,7 +240,7 @@ export const FLOW_WRAPPER_SPECS: readonly SubassemblySpec[] = [
     keySpecs: [
       {
         label: { en: 'Line Coupling', zh: '下游对接标高' },
-        value: { en: '900 mm standard port height (1u = 1m ready)', zh: '900 mm 国际通用物流标高，直接吸附下游装箱工位' },
+        value: { en: '900 mm standard port height (direct downstream transfer)', zh: '900 mm 国际通用物流标高，直接衔接下游装箱工位' },
       },
     ],
     commonPitfall: {
@@ -298,7 +298,7 @@ export const FLOW_WRAPPER_SPECS: readonly SubassemblySpec[] = [
     keySpecs: [
       {
         label: { en: 'Connectivity', zh: '工业互联协议' },
-        value: { en: 'OPC-UA / PackML state model & CFR 21 Part 11 audit option', zh: '标准 PackML 状态机与 OPC-UA 接口（制药版支持审计追踪）' },
+        value: { en: 'OPC-UA / PackML state model (SCADA & MES ready)', zh: '标准 PackML 状态机与 OPC-UA 产线互联接口' },
       },
     ],
     commonPitfall: {

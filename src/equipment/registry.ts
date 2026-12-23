@@ -5,26 +5,33 @@ import type {
   SoftWarning,
 } from '../core/types';
 import { t } from '../core/i18n';
+import { applyHygienicProfileToSpecs } from '../core/hygienicProfiles';
 import { useSimulatorStore } from '../core/store';
 import type { ActiveEquipmentDescriptor } from '../components/viewport/SceneViewport';
 
 import {
+  getFlowWrapperClearanceZones,
   getFlowWrapperEnvelope,
   getFlowWrapperPorts,
+  getFlowWrapperServiceEnvelope,
 } from './flow-wrapper/schema';
 import { calculateFlowWrapperMetrics } from './flow-wrapper/formulas';
 import { FLOW_WRAPPER_SPECS } from './flow-wrapper/specs';
 
 import {
+  getBiodigesterClearanceZones,
   getBiodigesterEnvelope,
   getBiodigesterPorts,
+  getBiodigesterServiceEnvelope,
 } from './biodigester/schema';
 import { calculateBiodigesterMetrics } from './biodigester/formulas';
 import { BIODIGESTER_SPECS } from './biodigester/specs';
 
 import {
+  getCasePackerClearanceZones,
   getCasePackerEnvelope,
   getCasePackerPorts,
+  getCasePackerServiceEnvelope,
 } from './case-packer/schema';
 import { calculateCasePackerMetrics } from './case-packer/formulas';
 import { CASE_PACKER_SPECS } from './case-packer/specs';
@@ -108,6 +115,7 @@ export interface ActiveEquipmentBundle {
 
 export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
   const equipmentId = useSimulatorStore((s) => s.equipmentId);
+  const hygienicProfile = useSimulatorStore((s) => s.hygienicProfile);
   const lang = useSimulatorStore((s) => s.lang);
   const flowWrapperParams = useSimulatorStore((s) => s.flowWrapperParams);
   const biodigesterParams = useSimulatorStore((s) => s.biodigesterParams);
@@ -117,6 +125,9 @@ export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
     const bioMetrics = calculateBiodigesterMetrics(biodigesterParams);
     const bioEnvelope = getBiodigesterEnvelope(biodigesterParams);
     const bioPorts = getBiodigesterPorts(biodigesterParams);
+    const bioZones = getBiodigesterClearanceZones(biodigesterParams);
+    const bioServiceEnv = getBiodigesterServiceEnvelope(biodigesterParams);
+    const bioSpecs = applyHygienicProfileToSpecs(BIODIGESTER_SPECS, hygienicProfile, 'biodigester');
     const item = EQUIPMENT_CATALOG[1];
 
     const solverSummary =
@@ -126,13 +137,20 @@ export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
 
     return {
       descriptor: {
+        equipmentId: 'biodigester',
+        hygienicProfile,
         code: item.code,
         title: t(item.name, lang),
         flowDirection: biodigesterParams.flowDirection,
         solverSummary,
         envelope: bioEnvelope,
-        specs: BIODIGESTER_SPECS,
+        serviceEnvelope: bioServiceEnv,
+        clearanceZones: bioZones,
+        specs: bioSpecs,
         metrics: bioMetrics.cards,
+        utilities: bioMetrics.utilities,
+        assumptions: bioMetrics.assumptions,
+        warnings: bioMetrics.warnings,
         ports: bioPorts,
         renderScene: () => React.createElement(LazyBiodigesterScene, { params: biodigesterParams }),
       },
@@ -144,6 +162,9 @@ export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
     const cpMetrics = calculateCasePackerMetrics(casePackerParams);
     const cpEnvelope = getCasePackerEnvelope(casePackerParams);
     const cpPorts = getCasePackerPorts(casePackerParams);
+    const cpZones = getCasePackerClearanceZones(casePackerParams);
+    const cpServiceEnv = getCasePackerServiceEnvelope(casePackerParams);
+    const cpSpecs = applyHygienicProfileToSpecs(CASE_PACKER_SPECS, hygienicProfile, 'case-packer');
     const item = EQUIPMENT_CATALOG[2];
 
     const loadModeTag = casePackerParams.loadStyle === 'topLoad' ? 'Top-Load' : 'Side-Load';
@@ -151,13 +172,20 @@ export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
 
     return {
       descriptor: {
+        equipmentId: 'case-packer',
+        hygienicProfile,
         code: item.code,
         title: t(item.name, lang),
         flowDirection: casePackerParams.flowDirection,
         solverSummary,
         envelope: cpEnvelope,
-        specs: CASE_PACKER_SPECS,
+        serviceEnvelope: cpServiceEnv,
+        clearanceZones: cpZones,
+        specs: cpSpecs,
         metrics: cpMetrics.cards,
+        utilities: cpMetrics.utilities,
+        assumptions: cpMetrics.assumptions,
+        warnings: cpMetrics.warnings,
         ports: cpPorts,
         renderScene: () => React.createElement(LazyCasePackerScene, { params: casePackerParams }),
       },
@@ -168,6 +196,9 @@ export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
   const fwMetrics = calculateFlowWrapperMetrics(flowWrapperParams);
   const fwEnvelope = getFlowWrapperEnvelope(flowWrapperParams);
   const fwPorts = getFlowWrapperPorts(flowWrapperParams);
+  const fwZones = getFlowWrapperClearanceZones(flowWrapperParams);
+  const fwServiceEnv = getFlowWrapperServiceEnvelope(flowWrapperParams);
+  const fwSpecs = applyHygienicProfileToSpecs(FLOW_WRAPPER_SPECS, hygienicProfile, 'flow-wrapper');
   const item = EQUIPMENT_CATALOG[0];
 
   const solverSummary =
@@ -177,13 +208,20 @@ export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
 
   return {
     descriptor: {
+      equipmentId: 'flow-wrapper',
+      hygienicProfile,
       code: item.code,
       title: t(item.name, lang),
       flowDirection: flowWrapperParams.flowDirection,
       solverSummary,
       envelope: fwEnvelope,
-      specs: FLOW_WRAPPER_SPECS,
+      serviceEnvelope: fwServiceEnv,
+      clearanceZones: fwZones,
+      specs: fwSpecs,
       metrics: fwMetrics.cards,
+      utilities: fwMetrics.utilities,
+      assumptions: fwMetrics.assumptions,
+      warnings: fwMetrics.warnings,
       ports: fwPorts,
       renderScene: () => React.createElement(LazyFlowWrapperScene, { params: flowWrapperParams }),
     },

@@ -1,29 +1,35 @@
-import React from 'react';
-import { AlertCircle, ShieldCheck, Wrench, X } from 'lucide-react';
-import { getFlowSign, type FlowDirection, type SubassemblySpec } from '../../core/types';
+import React, { useState } from 'react';
+import { AlertCircle, Check, Copy, ShieldCheck, Wrench, X } from 'lucide-react';
+import type { SubassemblySpec } from '../../core/types';
 import { UI_STRINGS, t } from '../../core/i18n';
+import { buildSingleSubassemblySnippet, copyTextToClipboard } from '../../core/specClipboard';
 import { useSimulatorStore } from '../../core/store';
 
 export interface SpecInspectorProps {
   specs: readonly SubassemblySpec[];
-  flowDirection: FlowDirection;
 }
 
 /**
- * Contextual Floating Inspector Card (Onshape / Autodesk Viewer pattern):
+ * Contextual Floating Inspector Card:
  * Renders ONLY when a user clicks a 3D subassembly, numbered Pin, or item in the Specs tab.
- * When nothing is selected, the entire right side of the 3D viewport stays 100% open.
+ * Exposes zero internal 3D displacement vectors and includes 1-click Copy for URS drafting.
  */
-export const SpecInspector: React.FC<SpecInspectorProps> = ({ specs, flowDirection }) => {
+export const SpecInspector: React.FC<SpecInspectorProps> = ({ specs }) => {
   const lang = useSimulatorStore((s) => s.lang);
   const selectedSpecId = useSimulatorStore((s) => s.selectedSpecId);
   const setSelectedSpecId = useSimulatorStore((s) => s.setSelectedSpecId);
+  const [copied, setCopied] = useState(false);
 
   const activeSpec = specs.find((s) => s.id === selectedSpecId) ?? null;
   if (!activeSpec) return null;
 
   const ui = UI_STRINGS[lang];
-  const flowSign = getFlowSign(flowDirection);
+
+  const handleCopy = async () => {
+    await copyTextToClipboard(buildSingleSubassemblySnippet(activeSpec, lang));
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  };
 
   return (
     <aside
@@ -46,14 +52,30 @@ export const SpecInspector: React.FC<SpecInspectorProps> = ({ specs, flowDirecti
             {t(activeSpec.name, lang)}
           </h3>
         </div>
-        <button
-          type="button"
-          onClick={() => setSelectedSpecId(null)}
-          className="shrink-0 rounded-full p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 cursor-pointer"
-          title={ui.close}
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            data-testid="copy-spec-card-btn"
+            onClick={handleCopy}
+            className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold cursor-pointer transition-colors ${
+              copied
+                ? 'border-emerald-400 bg-emerald-50 text-emerald-700'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-sky-400 hover:text-sky-700'
+            }`}
+            title={ui.copyCard}
+          >
+            {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+            <span>{copied ? ui.copied : ui.copyCard}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedSpecId(null)}
+            className="rounded-full p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 cursor-pointer"
+            title={ui.close}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Scrollable Body */}
@@ -100,15 +122,6 @@ export const SpecInspector: React.FC<SpecInspectorProps> = ({ specs, flowDirecti
           <p className="mt-1 text-[11px] text-amber-950/90 leading-relaxed">
             {t(activeSpec.commonPitfall, lang)}
           </p>
-        </div>
-
-        <div className="rounded-lg bg-slate-100 px-2 py-1 font-mono text-[10px] text-slate-500">
-          Explode Δ: [
-          {activeSpec
-            .getExplodeOffset(flowSign)
-            .map((n) => `${n >= 0 ? '+' : ''}${n.toFixed(2)}`)
-            .join(', ')}
-          ] m
         </div>
       </div>
     </aside>
