@@ -64,6 +64,14 @@ export interface StudioDictionary {
   romBadge: string;
   sendToCasePacker: string;
   serviceEnvelopeLabel: string;
+  vendorRefsButton: string;
+  vendorRefsTitle: string;
+  vendorRefsSubtitle: string;
+  vendorRefsMatchesSetup: string;
+  vendorRefsWatchYoutube: string;
+  vendorRefsVendorSite: string;
+  vendorRefsDisclaimer: string;
+  vendorRefsSectionTitle: string;
 }
 
 export const UI_STRINGS: Record<Language, StudioDictionary> = {
@@ -127,6 +135,14 @@ export const UI_STRINGS: Record<Language, StudioDictionary> = {
     romBadge: 'ROM Est.',
     sendToCasePacker: 'Send to Downstream Case Packer →',
     serviceEnvelopeLabel: 'Total Service Envelope',
+    vendorRefsButton: 'OEM Refs',
+    vendorRefsTitle: 'Real OEM Solution References',
+    vendorRefsSubtitle: 'External links to real vendor demos for workflow & solution benchmarking.',
+    vendorRefsMatchesSetup: 'Matches Setup',
+    vendorRefsWatchYoutube: 'YouTube Demo',
+    vendorRefsVendorSite: 'OEM Solution Page',
+    vendorRefsDisclaimer: 'Reference links only for process & mechanism benchmarking — not commercial endorsement.',
+    vendorRefsSectionTitle: 'Real OEM References',
   },
   zh: {
     appTitle: 'Process-Simulator',
@@ -188,5 +204,13 @@ export const UI_STRINGS: Record<Language, StudioDictionary> = {
     romBadge: '初估 ROM',
     sendToCasePacker: '同步参数至下游自动装箱机 →',
     serviceEnvelopeLabel: '含通道总占地包络',
+    vendorRefsButton: 'OEM 参考',
+    vendorRefsTitle: '真实 OEM 供应商方案参考',
+    vendorRefsSubtitle: '真实设备供应商外链，辅助对照工艺流程与潜在商用方案。',
+    vendorRefsMatchesSetup: '匹配当前工况',
+    vendorRefsWatchYoutube: 'YouTube 演示',
+    vendorRefsVendorSite: '供应商官网方案',
+    vendorRefsDisclaimer: '仅供工艺原理与潜在商用方案参考，不构成特定品牌采购背书。',
+    vendorRefsSectionTitle: '真实 OEM 方案参考',
   },
 };

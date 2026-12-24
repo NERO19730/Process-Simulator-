@@ -81,6 +81,7 @@ export interface SimulatorStoreState {
   drawerOpen: boolean;
   activeDrawerTab: DrawerTab;
   selectedSpecId: string | null;
+  vendorRefsOpen: boolean;
   projectMeta: ProjectMeta;
   pinnedSnapshots: PinnedSnapshot[];
   compareModalOpen: boolean;
@@ -111,6 +112,8 @@ export interface SimulatorStoreState {
   toggleDrawerOpen: () => void;
   setActiveDrawerTab: (tab: DrawerTab) => void;
   setSelectedSpecId: (specId: string | null) => void;
+  setVendorRefsOpen: (open: boolean) => void;
+  toggleVendorRefsOpen: () => void;
   updateProjectMeta: (patch: Partial<ProjectMeta>) => void;
   pinCurrentSnapshot: (snapshot: PinnedSnapshot) => void;
   removePinnedSnapshot: (id: string) => void;
@@ -151,6 +154,7 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
   drawerOpen: true,
   activeDrawerTab: 'setup',
   selectedSpecId: null,
+  vendorRefsOpen: false,
   projectMeta: {
     ...DEFAULT_PROJECT_META,
     ...readStorage<Partial<ProjectMeta>>(PROJECT_META_KEY, DEFAULT_PROJECT_META),
@@ -167,6 +171,7 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
     set((s) => ({
       equipmentId: id,
       selectedSpecId: null,
+      vendorRefsOpen: false,
       lineSyncNotice: null,
       viewSnapNonce: s.viewSnapNonce + 1,
     })),
@@ -202,7 +207,24 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => ({
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
   toggleDrawerOpen: () => set((s) => ({ drawerOpen: !s.drawerOpen })),
   setActiveDrawerTab: (activeDrawerTab) => set({ activeDrawerTab }),
-  setSelectedSpecId: (selectedSpecId) => set({ selectedSpecId }),
+  setSelectedSpecId: (selectedSpecId) =>
+    set((s) => ({
+      selectedSpecId,
+      vendorRefsOpen: selectedSpecId !== null ? false : s.vendorRefsOpen,
+    })),
+  setVendorRefsOpen: (open) =>
+    set((s) => ({
+      vendorRefsOpen: open,
+      selectedSpecId: open ? null : s.selectedSpecId,
+    })),
+  toggleVendorRefsOpen: () =>
+    set((s) => {
+      const next = !s.vendorRefsOpen;
+      return {
+        vendorRefsOpen: next,
+        selectedSpecId: next ? null : s.selectedSpecId,
+      };
+    }),
 
   updateProjectMeta: (patch) =>
     set((s) => {

@@ -7,6 +7,7 @@ import { CompareModal } from './components/studio/CompareModal';
 import { MetricsBar } from './components/studio/MetricsBar';
 import { PlaybackBar } from './components/studio/PlaybackBar';
 import { SpecInspector } from './components/studio/SpecInspector';
+import { VendorReferencesDrawer } from './components/studio/VendorReferencesDrawer';
 import { SceneViewport } from './components/viewport/SceneViewport';
 import { ViewCube } from './components/viewport/ViewCube';
 
@@ -44,9 +45,15 @@ export const App: React.FC = () => {
         {/* Right Contextual Floating Spec Card (visible ONLY when a subassembly is selected) */}
         {!presentationMode && <SpecInspector specs={descriptor.specs} />}
 
+        {/* Right Link-Only Real-OEM Vendor References Drawer (available in both normal & Presentation Mode) */}
+        <VendorReferencesDrawer descriptor={descriptor} />
+
         {/* Bottom-Center Transport & Quick-Annotation Dock (slimmed automatically in Presentation Mode) */}
         <div className="pointer-events-none absolute right-0 bottom-3.5 left-0 z-30 flex justify-center px-3">
-          <PlaybackBar flowDirection={descriptor.flowDirection} />
+          <PlaybackBar
+            flowDirection={descriptor.flowDirection}
+            vendorRefsCount={descriptor.vendorReferences.length}
+          />
         </div>
 
         {/* Scenario Snapshot Compare Modal */}

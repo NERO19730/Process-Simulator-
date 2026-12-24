@@ -222,15 +222,28 @@ const x0 = u0 * flowSign;
 
 ---
 
-## 7. 标准 5 文件垂直切片结构与全栈接入清单
+## 7. 标准 6 文件垂直切片结构与全栈接入清单
+
+### 7.0 编码前必做：Step 0 真实 OEM 方案对标与工作流校验（Link-Only）
+
+在为任何新设备编写 3D 场景与求解器代码前，**必须先完成以下调研与对齐**：
+
+1. **检索并核验 2–3 个真实 OEM 方案**：优先选取代表不同技术路线/应用场景（如高速伺服 vs 湿区冲洗、顶装 vs 侧推、标准型 vs 长停留气调型）的真实设备供应商。每条记录必须包含：
+   - 真实可访问的 **YouTube 演示视频直链**（`https://www.youtube.com/watch?v=...`）
+   - 对应 **OEM 官方机型/方案页 URL**（`https://...`，抗视频失效）
+2. **工作流与交互对标检查**（基于视频标题/简介/可检索解说与官网技术资料；如需逐帧复刻某画面动作，可配合用户上传的关键帧截图/短片段）：
+   - 核对真实设备的**工位顺序、主执行机构运动轨迹、换型调节方式、安全防护与人机交互侧**。
+   - 若初版设想与真实 OEM 主流做法不一致，优先调整机构动作、模式开关或预设参数，尽量贴近真实设备工作流。
+3. **严格坚持 Link-Only 呈现**：仅保存并渲染外部 `<a>` 链接（`target="_blank" rel="noopener noreferrer"`），**严禁嵌入 `<iframe />`、`youtube.com/embed`、`youtube-nocookie.com` 或外部视频缩略图 (`i.ytimg.com`)**，确保首屏 0 外链、离线可用与高帧率。
 
 ### 7.1 新设备目录结构（`src/equipment/<slug>/`）
 
 ```text
 src/equipment/<slug>/
-├── schema.ts                  # Zod 参数 Schema、clampNum 防 NaN 清洗、DEFAULT、Envelope、ports[]、3 个行业 PRESETS
+├── schema.ts                  # Zod 参数 Schema、clampNum 防 NaN 清洗、DEFAULT、Envelope、ports[]、行业 PRESETS
 ├── formulas.ts                # 正/反向互斥单向 Solver、派生工程指标、SoftWarning[]、EN/ZH MetricCardData[]
 ├── specs.ts                   # 6–10 个 SubassemblySpec（功能色、材质、功能、参数、常见沟通误区、y≥0 爆炸向量）
+├── references.ts              # 2–3 条真实核验的 Link-Only OEM VendorReference[]（YouTube 直链 + 官网方案页 + 工作流对齐说明）
 ├── <PascalName>Scene.tsx      # 参数化 3D 装配 + useMemo 几何体及 dispose + 纯 simClock.time useFrame 运动学
 └── __tests__/
     └── formulas.test.ts       # 正反向求解精度、极限输入防 NaN、软警告触发单元测试
@@ -284,10 +297,10 @@ useFrame(() => {
 1. [`src/core/types.ts`](../src/core/types.ts)：在 `EquipmentId` 联合类型中追加 `'<slug>'`。
 2. [`src/core/urlState.ts`](../src/core/urlState.ts)：注册 `<slug>` 的快照参数字段、合法 ID 白名单与 `sanitize<Name>Params` 反序列化分支。
 3. [`src/core/store.ts`](../src/core/store.ts)：挂载 `<slug>Params` 状态、`update<Name>Params`、重置、切换方向、爆炸滑块读写与分享 URL 参数读取。
-4. [`src/equipment/registry.ts`](../src/equipment/registry.ts)：添加 `React.lazy(() => import('./<slug>/<Name>Scene'))` + 后台预热、`EQUIPMENT_CATALOG` 目录项，以及 `useActiveEquipmentBundle()` 分支。
-5. [`src/components/studio/ControlPanel.tsx`](../src/components/studio/ControlPanel.tsx)：新增 `<Name>SetupTab`（Solver 模式切换、参数输入、行业预设）以及剖视/透明度控制滑块。
+4. [`src/equipment/registry.ts`](../src/equipment/registry.ts)：添加 `React.lazy(() => import('./<slug>/<Name>Scene'))` + 后台预热、`EQUIPMENT_CATALOG` 目录项，以及 `useActiveEquipmentBundle()` 分支（同步注入 `references.ts` 的 `vendorReferences` 与 `activeReferenceTags`）。
+5. [`src/components/studio/ControlPanel.tsx`](../src/components/studio/ControlPanel.tsx)：新增 `<Name>SetupTab`（Solver 模式切换、架构模式开关、参数输入、行业预设）以及剖视/透明度控制滑块。
 6. [`src/components/studio/PlaybackBar.tsx`](../src/components/studio/PlaybackBar.tsx)：绑定当前设备的 `explode` 状态读取。
-7. [`src/core/__tests__/guardrails.test.ts`](../src/core/__tests__/guardrails.test.ts)：将新设备的 `SPECS`、`sanitize`、`calculateMetrics`、`lazy import` 及 URL 往返快照加入 12 项铁律自动化审计。
+7. [`src/core/__tests__/guardrails.test.ts`](../src/core/__tests__/guardrails.test.ts)：将新设备的 `SPECS`、`references.ts`（2–3 条合规链接、零 `iframe` 嵌入）、`sanitize`、`calculateMetrics`、`lazy import` 及 URL 往返快照加入自动化审计。
 
 > **扩展建议（当设备数量 > 6 台时）**：把 `store.ts`、`urlState.ts`、`registry.ts`、`ControlPanel.tsx` 中按 `equipmentId` 分发的 `if/else` 重构为 **Registry Map 驱动**（`Record<EquipmentId, EquipmentModuleDefinition>`），之后新增一台设备只需注册 1 处入口！
 
@@ -301,6 +314,7 @@ useFrame(() => {
 ### 新设备 3D 建模规格单
 - **设备名称 / 编号**：例如 Rotary Bottle Filler / RBF-1200（中文名：旋转式液体灌装机）
 - **原型类别**：A 连续流式产线机 / B 柱形剖视容器 / C 间歇式多轴单元（可组合）
+- **2–3 个真实 OEM 参考方案（Step 0 · Link-Only）**：厂商 / 系列 / 差异化路线 / YouTube 演示直链 / 官网方案页 URL（及与本模型需对齐的关键动作）
 - **参考外廓尺寸（1u = 1m）**：L × W × H（例如 3.8 m × 1.6 m × 2.3 m），输送面标高（默认 0.90 m）
 - **正/反向 Solver 模式**：
   - 正向模式：给定 [参数 A] → 计算 [指标 B]
@@ -308,7 +322,7 @@ useFrame(() => {
 - **核心可变参数（影响 3D 几何/动画）**：
   - 产品/容器尺寸（min–max mm）
   - 速度/节拍/工位数/阵型（min–max）
-  - 架构切换或剖视（如 Top/Side、Cutaway 0–210°、Guard/Film 透明度）
+  - 架构切换或剖视（如 Smart Belt/Lug、Rotary/Box-Motion、Top/Side、Cutaway 0–210°、Guard/Film 透明度）
 - **标准接口 `ports[]`**：
   - `inlet`：位置、介质
   - `outlet`：位置、介质
@@ -338,7 +352,7 @@ useFrame(() => {
 
 ```bash
 npm run typecheck   # TypeScript 严格零报错
-npm test            # 公式单测 + 12 项工程铁律审计（零负缩放、零 ClippingPlane、y>=0 爆炸、防 NaN、单 Canvas、URL 往返）
+npm test            # 公式单测 + 工程铁律审计（零负缩放、零 ClippingPlane、y>=0 爆炸、防 NaN、单 Canvas、URL 往返、references.ts 外链合规且零 iframe）
 npm run build       # Vite 生产打包成功且新设备独立拆出 lazy chunk
 ```
 
@@ -351,6 +365,6 @@ npm run build       # Vite 生产打包成功且新设备独立拆出 lazy chunk
 | **3** | **`TOP` 俯视正交视图** | 进料通道、成型/理料/装箱/出料中心线对齐准确，分体链条槽/门架间距无交叉穿模 |
 | **4** | **`L2R ↔ R2L` 流向镜像切换** | 无黑面/反面剔除、HMI 文字不镜像倒置、所有滚筒/压轮/横封刀/传送方向同步反转、`ports[]` 箭头正确翻转 |
 | **5** | **`Explode = 100%` 爆炸视图** | 所有子装配体沿真实拆装轴分离、无任何部件穿入 `y < 0` 地下、全部 `SpecPin3D` 随部件精准跟随 |
-| **6** | **极限参数扫描（Min & Max）** | 将产品尺寸/罐径/阵列 `C×R×L` 分别推至最小值与最大值，并切换模式（如 Top/Side）与剖视角（`0° / 135° / 180°`），全程零穿模、零浮空件、零 `NaN` |
+| **6** | **极限参数扫描（Min & Max）** | 将产品尺寸/罐径/阵列 `C×R×L` 分别推至最小值与最大值，并切换模式（如 Smart Belt/Lug、Rotary/Box-Motion、Top/Side）与剖视角（`0° / 135° / 180°`），全程零穿模、零浮空件、零 `NaN` |
 | **7** | **`0.5×` 慢放运动学核验** | 滚筒/膜卷/压轮转向与物流完全一致；推指在进成型器前下潜；龙门杆不穿顶梁；折盖不撞抓头/推板；刀口精准切在物料间隙中点 |
-| **8** | **一键导出 4-View 工程拼版图（PNG）** | `Top / Iso / Front / Side` 四视图均无黑屏、无裁边、尺寸标注与外廓匹配、Title Block 与 BOM 完整 |
+| **8** | **一键导出 4-View + OEM 参考抽屉校验** | `Top / Iso / Front / Side` 四视图均无黑屏/裁边；`OEM Refs` 抽屉在常规与演示模式下均可正常开关并展示 2–3 条纯外链（零 `iframe` 嵌入） |

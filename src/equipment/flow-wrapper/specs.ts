@@ -54,34 +54,34 @@ export const FLOW_WRAPPER_SPECS: readonly SubassemblySpec[] = [
     index: 2,
     code: 'SUB-02',
     name: {
-      en: 'Infeed Lug Chain Conveyor',
-      zh: '推杆链条同步进料输送线',
+      en: 'Lug Chain / Smart Belt Metering Infeed',
+      zh: '推杆链条 / 智能皮带同步进料输送线',
     },
     colorHex: CAD_PALETTE.lugAmber,
     materialSpec: {
-      en: 'FDA Acetal (POM) Quick-Release Pusher Lugs + Stainless Roller Chain',
-      zh: 'FDA 食品级聚甲醛 (POM) 快拆推指 + 不锈钢双排传动链与导轨',
+      en: 'FDA Acetal (POM) Quick-Release Lugs or 2-Stage Washdown Blue PU Smart Belt + Optical Photo-Eye Arch',
+      zh: 'FDA 食品级聚甲醛 (POM) 快拆推指，或两段式可水洗蓝色 PU 智能理料带 + 光电检测龙门',
     },
     functionSummary: {
-      en: 'Spaces incoming unwrapped products at exact bag-pitch intervals and drives them into the film tube in 1:1 phase lock with the rotary knife.',
-      zh: '将待包装裸品按精确节距定位并推入膜管，与下游旋转横封刀保持严格 1:1 电子凸轮相位锁定。',
+      en: 'Spaces incoming unwrapped products via either positive chain-lug phasing or servo-metered dual-stage smart belts with optical "No-Product, No-Bag" registration.',
+      zh: '支持硬推杆链条定位进料或两段式伺服智能皮带柔性理料，配合光电眼实现精准「无物料不切袋」同步相位锁定。',
     },
     keySpecs: [
       {
         label: { en: 'Phase Sync', zh: '相位精度' },
-        value: { en: '±0.5 mm electronic registration ("No-Product No-Bag")', zh: '±0.5 mm 色标纠偏（支持“无物料不切袋”防空包）' },
+        value: { en: '±0.5 mm optical/electronic registration ("No-Product, No-Bag")', zh: '±0.5 mm 光电/电子相位同步（支持「无物料不切袋」防空包）' },
       },
       {
         label: { en: 'Ergonomic Loading', zh: '人机放料与清扫可达性' },
         value: {
-          en: '900 mm deck height, ≤ 450 mm reach, ≥ 900 mm front operator aisle',
-          zh: '900 mm 站姿最佳放料高度，≤ 450 mm 前伸半径，≥ 900 mm 操作通道',
+          en: '900 mm deck height, ≤ 450 mm reach, removable washdown belt option',
+          zh: '900 mm 站姿最佳放料高度，≤ 450 mm 前伸半径，可选快拆水洗进料带',
         },
       },
     ],
     commonPitfall: {
-      en: 'Sticky or fragile bakery items can scuff against fixed chain lugs — evaluate dual-belt smart feeder if product length varies > 15%.',
-      zh: '易碎酥饼或粘性糖棒若直接受硬推指冲击易破损，多规格混线建议评估智能差速皮带理料线。',
+      en: 'Sticky or fragile bakery items can scuff against fixed chain lugs — switch to Smart Belt mode for wet-washdown or variable-length products.',
+      zh: '易碎酥饼、粘性糖棒或生鲜托盘若受硬推指冲击易破损，湿区与多规格混线建议切换至两段式智能皮带模式。',
     },
     getExplodeOffset: (flowSign) => [-flowSign * 0.45, 0, 0],
   },
@@ -90,17 +90,17 @@ export const FLOW_WRAPPER_SPECS: readonly SubassemblySpec[] = [
     index: 3,
     code: 'SUB-03',
     name: {
-      en: 'Ergonomic Film Unwind & Splicing Table',
-      zh: '人机胸高放卷膜轴与快夹接膜台',
+      en: 'Ergonomic Film Unwind, Dancer & Eye-Mark Sensor',
+      zh: '人机胸高放卷、张力摆臂与色标光电台',
     },
     colorHex: CAD_PALETTE.filmSky,
     materialSpec: {
-      en: 'Pneumatic Expanding Core Chuck (Ø76 mm @ 1.44 m) + Angled Splicing Clamp Bar',
-      zh: '1.44 m 胸高 Ø76 mm 气胀快锁膜轴 + 1.35 m 倾斜不锈钢压膜接膜切刀台',
+      en: 'Pneumatic Core Chuck (Ø76 mm @ 1.44 m) + Active Dancer Arm + Angled Splicing Table + Print Registration Photocell',
+      zh: '1.44 m 胸高 Ø76 mm 气胀膜轴 + 主动张力摆臂 + 倾斜压膜接膜台 + 色标光电跟踪头',
     },
     functionSummary: {
-      en: 'Places cantilevered roll loading and film splicing within comfortable standing reach without overhead lifting while holding constant web tension.',
-      zh: '将悬臂上卷高度控制在 1.44 m 人机舒适区并配 1.35 m 接膜压条，无需登高即可单人换卷穿膜。',
+      en: 'Places cantilevered roll loading and film splicing within comfortable standing reach while maintaining closed-loop web tension via a live dancer arm and print eye-mark registration photocell.',
+      zh: '将悬臂上卷高度控制在 1.44 m 人机舒适区并配接膜压条，通过动态张力摆臂闭环稳张力与色标光电实时纠偏确保图文对位准确。',
     },
     keySpecs: [
       {
@@ -111,13 +111,13 @@ export const FLOW_WRAPPER_SPECS: readonly SubassemblySpec[] = [
         },
       },
       {
-        label: { en: 'Film Compatibility', zh: '适用包材' },
-        value: { en: 'BOPP / PET-PE / Cold-Seal / Paper-PE Laminate (18–65 μm)', zh: 'BOPP / 复合镀铝膜 / 冷封膜 / 纸塑复合膜 (18–65 μm)' },
+        label: { en: 'Registration & Film', zh: '色标追踪与适用包材' },
+        value: { en: 'Eye-mark photocell for BOPP / PET-PE / Barrier MAP / Paper-PE (18–65 μm)', zh: '色标光电追踪，适配 BOPP / 阻隔气调膜 / 冷封膜 / 纸塑复合膜 (18–65 μm)' },
       },
     ],
     commonPitfall: {
-      en: 'Avoid >1.55 m overhead film spindles for 20+ kg rolls (ISO 11228-1 lift risk) and confirm print-out vs print-in winding before ordering film.',
-      zh: '20 kg 以上母卷严禁布置在 >1.55 m 过肩高度（违反 ISO 11228 搬运人机规范），订膜前须确认外印/内印绕向。',
+      en: 'Avoid >1.55 m overhead film spindles for 20+ kg rolls (ISO 11228-1 lift risk) and confirm print-out vs print-in winding plus eye-mark contrast before ordering film.',
+      zh: '20 kg 以上母卷严禁布置在 >1.55 m 过肩高度（违反 ISO 11228 规范），订膜前须确认外印/内印绕向及色标光标对比度。',
     },
     getExplodeOffset: () => [0, 0.42, 0],
   },
@@ -192,31 +192,31 @@ export const FLOW_WRAPPER_SPECS: readonly SubassemblySpec[] = [
     index: 6,
     code: 'SUB-06',
     name: {
-      en: 'Rotary End-Seal Crimpers & Flying Knife',
-      zh: '旋转横封热合钳与硬化飞刀总成',
+      en: 'Rotary End-Seal / Box-Motion Long-Dwell Head',
+      zh: '旋转横封钳 / 往复式长停留气调横封头',
     },
     colorHex: CAD_PALETTE.crimsonSeal,
     materialSpec: {
-      en: 'High-Thermal-Conductivity Alloy Jaws + Tungsten-Carbide Anvil & Zig-Zag Knife',
-      zh: '高导热特种合金横封刀座 + 钨钢底砧与锯齿易撕切刀（含插角折边器可选）',
+      en: 'High-Thermal-Conductivity Alloy Jaws + Tungsten-Carbide Knife; Manual Inching Handwheel (Rotary) or Dual-Axis Linear Guide Carriage (Box-Motion)',
+      zh: '高导热特种合金横封刀座 + 钨钢飞刀；旋转模式配手动盘车手轮，往复模式配双轴直线导轨滑架',
     },
     functionSummary: {
-      en: 'Synchronized 1:1 with lug phase to crimp front/rear transverse seals and sever individual packs without crushing misplaced product.',
-      zh: '与进料推齿严格 1:1 相位同步闭合，一次完成上一包尾封、下一包头封及中间切断（配伺服防切料扭力保护）。',
+      en: 'Switches between high-speed Rotary Dual-Jaw crimping (with manual maintenance handwheel) and 2-Axis Box-Motion long-dwell linear tracking for hermetic MAP and tall fresh/pharma packs.',
+      zh: '支持高速旋转双刀座横封（带停机手动盘车手轮）与双轴往复式（Box-Motion）长停留同步追踪横封两种架构，满足高速零食与生鲜气调/高厚产品气密封口。',
     },
     keySpecs: [
       {
-        label: { en: 'Seal Geometry', zh: '封口纹路与型式' },
-        value: { en: 'Horizontal / Cross serration; Pillow or Gusseted tuck', zh: '横纹/网纹可选；支持标准枕式袋与气动插角折边袋' },
+        label: { en: 'Sealing Modes', zh: '横封机构模式' },
+        value: { en: 'Rotary Jaws (≤300 ppm) or Box-Motion Long-Dwell MAP (≤120 ppm)', zh: '旋转横封 (≤300 包/分) 或 往复长停留气调横封 (≤120 包/分)' },
       },
       {
-        label: { en: 'Anti-Jam Safety', zh: '防切料保护' },
-        value: { en: 'Servo torque limit auto-reverses jaws on product misplacement', zh: '产品错位超扭瞬间刀座自动退回放行，保护刀具不断刃' },
+        label: { en: 'Anti-Jam & Service', zh: '防切料与检修盘车' },
+        value: { en: 'Servo torque limit + manual cutting-head handwheel (Rotary)', zh: '伺服防切料超扭退回 + 旋转刀轴手动维护盘车手轮' },
       },
     ],
     commonPitfall: {
-      en: 'Tall products (>55 mm) reduce effective jaw clearance and change instantaneous tangent speed — verify jaw center distance & dual-jaw vs single-jaw geometry.',
-      zh: '高厚产品 (>55 mm) 会显著压缩旋转刀座过料净空并影响瞬时啮合线速度，需提前核算刀轴中心距或改用往复式横封。',
+      en: 'Tall (>55 mm) or hermetic MAP packs reduce rotary dwell time — switch to Box-Motion long-dwell jaws, noting its practical speed ceiling around 100–120 ppm.',
+      zh: '高厚 (>55 mm) 或阻隔气调 (MAP) 产品在旋转刀下停留时间不足，建议切换至往复式长停留横封（同时留意约 100–120 包/分常规速度上限）。',
     },
     getExplodeOffset: () => [0, 0.22, 0.2],
   },

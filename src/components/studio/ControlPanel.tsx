@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
+  ExternalLink,
   Eye,
   FileSpreadsheet,
   GitCommitHorizontal,
@@ -288,6 +290,69 @@ const FlowWrapperSetupTab: React.FC = () => {
               )}
             </button>
           ))}
+        </div>
+      </div>
+
+      {/* Architecture Toggles (Infeed & End-Sealing Head) */}
+      <div className="space-y-1.5 rounded-xl border border-sky-200/90 bg-sky-50/50 p-1.5">
+        <div className="px-1 text-[9.5px] font-bold tracking-wider text-sky-900 uppercase">
+          {lang === 'zh' ? '进料机构' : 'Infeed Architecture'}
+        </div>
+        <div className="grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            data-infeed-type="lugChain"
+            onClick={() => updateParams({ infeedType: 'lugChain' })}
+            className={`rounded-lg px-2 py-1 text-[10.5px] font-bold cursor-pointer ${
+              params.infeedType === 'lugChain'
+                ? 'bg-sky-600 text-white shadow-2xs'
+                : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {lang === 'zh' ? '推杆链条' : 'Lug Chain'}
+          </button>
+          <button
+            type="button"
+            data-infeed-type="smartBelt"
+            onClick={() => updateParams({ infeedType: 'smartBelt' })}
+            className={`rounded-lg px-2 py-1 text-[10.5px] font-bold cursor-pointer ${
+              params.infeedType === 'smartBelt'
+                ? 'bg-sky-600 text-white shadow-2xs'
+                : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {lang === 'zh' ? '智能皮带' : 'Smart Belt'}
+          </button>
+        </div>
+
+        <div className="px-1 pt-0.5 text-[9.5px] font-bold tracking-wider text-sky-900 uppercase">
+          {lang === 'zh' ? '横封机构' : 'End-Seal Head'}
+        </div>
+        <div className="grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            data-sealing-head="rotary"
+            onClick={() => updateParams({ sealingHeadType: 'rotary' })}
+            className={`rounded-lg px-2 py-1 text-[10.5px] font-bold cursor-pointer ${
+              params.sealingHeadType === 'rotary'
+                ? 'bg-sky-600 text-white shadow-2xs'
+                : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {lang === 'zh' ? '旋转横封' : 'Rotary Jaws'}
+          </button>
+          <button
+            type="button"
+            data-sealing-head="boxMotion"
+            onClick={() => updateParams({ sealingHeadType: 'boxMotion' })}
+            className={`rounded-lg px-2 py-1 text-[10.5px] font-bold cursor-pointer ${
+              params.sealingHeadType === 'boxMotion'
+                ? 'bg-sky-600 text-white shadow-2xs'
+                : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {lang === 'zh' ? '往复长停留' : 'Box-Motion'}
+          </button>
         </div>
       </div>
 
@@ -1201,6 +1266,7 @@ const SpecsTabContent: React.FC<{ descriptor: ActiveEquipmentDescriptor }> = ({ 
   const units = useSimulatorStore((s) => s.units);
   const selectedSpecId = useSimulatorStore((s) => s.selectedSpecId);
   const setSelectedSpecId = useSimulatorStore((s) => s.setSelectedSpecId);
+  const setVendorRefsOpen = useSimulatorStore((s) => s.setVendorRefsOpen);
   const projectMeta = useSimulatorStore((s) => s.projectMeta);
   const getShareableUrl = useSimulatorStore((s) => s.getShareableUrl);
   const [copiedMode, setCopiedMode] = useState<'md' | 'tsv' | null>(null);
@@ -1355,6 +1421,61 @@ const SpecsTabContent: React.FC<{ descriptor: ActiveEquipmentDescriptor }> = ({ 
           </div>
         ))}
       </div>
+
+      {/* Real OEM References (Link-Only Compact Summary) */}
+      {descriptor.vendorReferences.length > 0 && (
+        <div className="space-y-1.5 border-t border-slate-200 pt-2.5">
+          <div className="flex items-center justify-between gap-1 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+            <span className="flex items-center gap-1">
+              <BookOpen className="h-3 w-3 text-sky-600" aria-hidden="true" />
+              <span>{ui.vendorRefsSectionTitle}</span>
+            </span>
+            <button
+              type="button"
+              data-testid="specs-open-vendor-refs-btn"
+              onClick={() => setVendorRefsOpen(true)}
+              className="rounded px-1.5 py-0.5 text-[9.5px] font-bold text-sky-700 hover:bg-sky-50 cursor-pointer normal-case tracking-normal"
+            >
+              {lang === 'zh' ? '展开卡片' : 'Open Drawer'}
+            </button>
+          </div>
+          <ul role="list" className="space-y-1">
+            {descriptor.vendorReferences.map((ref) => (
+              <li
+                key={ref.id}
+                className="rounded-lg border border-slate-200/80 bg-slate-50/70 px-2 py-1.5 text-[10px]"
+              >
+                <div className="flex items-center justify-between gap-1 font-semibold text-slate-800">
+                  <span className="truncate">{ref.vendorName} · {ref.seriesName}</span>
+                  <span className="shrink-0 font-mono text-[9px] text-slate-500">{ref.region}</span>
+                </div>
+                <div className="mt-1 flex items-center gap-2 text-[9.5px] font-semibold">
+                  <a
+                    href={ref.videoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`${ui.vendorRefsWatchYoutube} — ${ref.vendorName} ${ref.seriesName}`}
+                    className="inline-flex items-center gap-0.5 text-sky-700 hover:underline"
+                  >
+                    <span>YouTube</span>
+                    <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                  </a>
+                  <a
+                    href={ref.vendorWebsiteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`${ui.vendorRefsVendorSite} — ${ref.vendorName} ${ref.seriesName}`}
+                    className="inline-flex items-center gap-0.5 text-slate-600 hover:text-slate-900 hover:underline"
+                  >
+                    <span>{lang === 'zh' ? '官网' : 'Website'}</span>
+                    <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                  </a>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 };

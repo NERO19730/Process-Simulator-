@@ -152,6 +152,20 @@ export interface EquipmentPreset<TParams> {
   playbackSpeed?: number;
 }
 
+export interface VendorReference {
+  id: string;
+  vendorName: string;
+  region: string;
+  seriesName: string;
+  solutionAngle: BilingualText;
+  workflowAlignment: BilingualText;
+  videoTitle: BilingualText;
+  videoUrl: string;
+  vendorWebsiteUrl: string;
+  matchTags?: readonly string[];
+  verifiedAt: string;
+}
+
 export function getFlowSign(direction: FlowDirection): FlowSign {
   return direction === 'L2R' ? 1 : -1;
 }

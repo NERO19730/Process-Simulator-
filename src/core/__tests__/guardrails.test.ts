@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FLOW_WRAPPER_SPECS } from '../../equipment/flow-wrapper/specs';
+import { FLOW_WRAPPER_VENDOR_REFERENCES } from '../../equipment/flow-wrapper/references';
 import { BIODIGESTER_SPECS } from '../../equipment/biodigester/specs';
 import { CASE_PACKER_SPECS } from '../../equipment/case-packer/specs';
 import { sanitizeFlowWrapperParams } from '../../equipment/flow-wrapper/schema';
@@ -196,5 +197,50 @@ describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Au
     expect(parsedCp.casePackerParams?.loadStyle).toBe('sideLoad');
     expect(parsedCp.casePackerParams?.colsC).toBe(4);
     expect(parsedCp.casePackerParams?.layersL).toBe(3);
+
+    const fwUrl = serializeUrlSnapshot({
+      equipmentId: 'flow-wrapper',
+      lang: 'zh',
+      units: 'metric',
+      projection: 'perspective',
+      activeView: 'iso_f_r_t',
+      playbackSpeed: 1,
+      activeParams: {
+        infeedType: 'smartBelt',
+        sealingHeadType: 'boxMotion',
+        speedPpm: 95,
+      },
+    });
+    const parsedFw = parseUrlSnapshot(fwUrl);
+    expect(parsedFw.equipmentId).toBe('flow-wrapper');
+    expect(parsedFw.flowWrapperParams?.infeedType).toBe('smartBelt');
+    expect(parsedFw.flowWrapperParams?.sealingHeadType).toBe('boxMotion');
+  });
+
+  it('enforces link-only real-OEM references (2-3 curated links, zero iframes/embeds/remote thumbnails)', () => {
+    expect(FLOW_WRAPPER_VENDOR_REFERENCES.length).toBeGreaterThanOrEqual(2);
+    expect(FLOW_WRAPPER_VENDOR_REFERENCES.length).toBeLessThanOrEqual(3);
+
+    for (const ref of FLOW_WRAPPER_VENDOR_REFERENCES) {
+      expect(ref.videoUrl).toMatch(/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{6,}$/);
+      expect(ref.vendorWebsiteUrl).toMatch(/^https:\/\//);
+      expect(ref.solutionAngle.en.trim().length).toBeGreaterThan(0);
+      expect(ref.solutionAngle.zh.trim().length).toBeGreaterThan(0);
+      expect(ref.workflowAlignment.en.trim().length).toBeGreaterThan(0);
+      expect(ref.workflowAlignment.zh.trim().length).toBeGreaterThan(0);
+      expect(ref.videoTitle.en.trim().length).toBeGreaterThan(0);
+      expect(ref.videoTitle.zh.trim().length).toBeGreaterThan(0);
+    }
+
+    for (const file of sourceFiles) {
+      const raw = fs.readFileSync(file, 'utf8');
+      const withoutComments = raw
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\/\/.*$/gm, '');
+      expect(withoutComments).not.toMatch(/<iframe\b/i);
+      expect(withoutComments).not.toMatch(/youtube\.com\/embed/i);
+      expect(withoutComments).not.toMatch(/youtube-nocookie\.com/i);
+      expect(withoutComments).not.toMatch(/i\.ytimg\.com/i);
+    }
   });
 });

@@ -12,6 +12,11 @@ Always read [3D_MODEL_GENERATION_PLAYBOOK.md](../../../docs/3D_MODEL_GENERATION_
 
 ## Execution Procedure
 
+0. **Real-OEM Research & Workflow Alignment (Link-Only)**
+   - Search and verify **2–3 real OEM YouTube demo URLs + official OEM product/solution pages** representing distinct technical approaches or application modes.
+   - Review titles, descriptions, transcripts/snippets, and OEM spec sheets to verify station sequence, mechanism kinematics, changeover controls, and operator ergonomics; align the 3D scene and interactive modes with real vendor workflows.
+   - Store references in `src/equipment/<slug>/references.ts` as **link-only** `VendorReference[]` records (external `<a>` links only — zero `<iframe>`, zero embedded players, zero remote thumbnails).
+
 1. **Classify the Equipment Archetype**
    - Pick the matching reference template from Section 4 of the playbook:
      - **Continuous Line Machine**: `src/equipment/flow-wrapper/FlowWrapperScene.tsx`
@@ -33,11 +38,11 @@ Always read [3D_MODEL_GENERATION_PLAYBOOK.md](../../../docs/3D_MODEL_GENERATION_
    - **CAD Technical Illustration Visuals**: Exclusively use `<TechnicalMesh>`, `CAD_PALETTE`, `EDGE_THRESHOLD` (`BOX=18`, `CURVED=34`), `RENDER_ORDER`, `depthWrite: false` for translucents, and `createHmiFaceplateTexture` (0 KB external assets).
    - **Floor-Safe Explode & Child Pins**: `y >= 0` explode offsets, `<SpecPin3D>` mounted inside each subassembly group, and explode-aware `get<Name>Envelope`.
 
-4. **Implement the 5-File Vertical Slice & 7 Integration Touchpoints**
-   - Create `src/equipment/<slug>/{schema.ts, formulas.ts, specs.ts, <Name>Scene.tsx, __tests__/formulas.test.ts}`.
+4. **Implement the 6-File Vertical Slice & 7 Integration Touchpoints**
+   - Create `src/equipment/<slug>/{schema.ts, formulas.ts, specs.ts, references.ts, <Name>Scene.tsx, __tests__/formulas.test.ts}`.
    - Dispose all memoized `THREE.BufferGeometry` and `CanvasTexture` instances in `useEffect` cleanup.
    - Wire all 7 touchpoints listed in Playbook Section 7.3 (`types.ts`, `urlState.ts`, `store.ts`, `registry.ts`, `ControlPanel.tsx`, `PlaybackBar.tsx`, `guardrails.test.ts`).
 
 5. **Pass the Automated & 8-Point Multi-View QA Gate (Playbook Section 9)**
-   - Run `npm run typecheck`, `npm test`, and `npm run build`.
-   - Visually inspect `ISO FRT`, orthographic `FRONT`/`LEFT`/`RIGHT`/`TOP`, `R2L` mirror, `Explode 100%`, min/max extreme parameters & alternate modes, `0.5×` slow-motion kinematics, and 4-View CAD Sheet PNG export before finishing.
+   - Run `npm run typecheck`, `npm test`, and `npm run build` (confirm link-only OEM refs & zero `<iframe>` embeds).
+   - Visually inspect `ISO FRT`, orthographic `FRONT`/`LEFT`/`RIGHT`/`TOP`, `R2L` mirror, `Explode 100%`, min/max extreme parameters & alternate modes, `0.5×` slow-motion kinematics, 4-View CAD Sheet PNG export, and the `OEM Refs` drawer in both normal and Presentation Mode before finishing.

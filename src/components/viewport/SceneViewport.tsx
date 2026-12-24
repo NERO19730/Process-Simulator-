@@ -29,6 +29,7 @@ import type {
   SoftWarning,
   SubassemblySpec,
   UtilityEstimateItem,
+  VendorReference,
 } from '../../core/types';
 
 export interface ActiveEquipmentDescriptor {
@@ -47,6 +48,8 @@ export interface ActiveEquipmentDescriptor {
   assumptions: readonly AssumptionSummaryItem[];
   warnings: readonly SoftWarning[];
   ports: readonly EquipmentPort[];
+  vendorReferences: readonly VendorReference[];
+  activeReferenceTags?: readonly string[];
   renderScene: () => React.ReactNode;
 }
 

@@ -17,6 +17,7 @@ import {
 } from './flow-wrapper/schema';
 import { calculateFlowWrapperMetrics } from './flow-wrapper/formulas';
 import { FLOW_WRAPPER_SPECS } from './flow-wrapper/specs';
+import { FLOW_WRAPPER_VENDOR_REFERENCES } from './flow-wrapper/references';
 
 import {
   getBiodigesterClearanceZones,
@@ -152,6 +153,8 @@ export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
         assumptions: bioMetrics.assumptions,
         warnings: bioMetrics.warnings,
         ports: bioPorts,
+        vendorReferences: [],
+        activeReferenceTags: [hygienicProfile],
         renderScene: () => React.createElement(LazyBiodigesterScene, { params: biodigesterParams }),
       },
       warnings: bioMetrics.warnings,
@@ -187,6 +190,8 @@ export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
         assumptions: cpMetrics.assumptions,
         warnings: cpMetrics.warnings,
         ports: cpPorts,
+        vendorReferences: [],
+        activeReferenceTags: [hygienicProfile],
         renderScene: () => React.createElement(LazyCasePackerScene, { params: casePackerParams }),
       },
       warnings: cpMetrics.warnings,
@@ -201,10 +206,11 @@ export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
   const fwSpecs = applyHygienicProfileToSpecs(FLOW_WRAPPER_SPECS, hygienicProfile, 'flow-wrapper');
   const item = EQUIPMENT_CATALOG[0];
 
+  const sealHeadTag = flowWrapperParams.sealingHeadType === 'boxMotion' ? 'Box-Motion' : 'Rotary';
   const solverSummary =
     flowWrapperParams.solverMode === 'byShiftOutput'
-      ? `Reverse Solver (${fwMetrics.effectiveSpeedPpm.toFixed(0)} ppm)`
-      : `Forward (${flowWrapperParams.speedPpm.toFixed(0)} ppm)`;
+      ? `Reverse Solver (${fwMetrics.effectiveSpeedPpm.toFixed(0)} ppm) · ${sealHeadTag}`
+      : `Forward (${flowWrapperParams.speedPpm.toFixed(0)} ppm) · ${sealHeadTag}`;
 
   return {
     descriptor: {
@@ -223,6 +229,13 @@ export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
       assumptions: fwMetrics.assumptions,
       warnings: fwMetrics.warnings,
       ports: fwPorts,
+      vendorReferences: FLOW_WRAPPER_VENDOR_REFERENCES,
+      activeReferenceTags: [
+        hygienicProfile,
+        flowWrapperParams.sealingHeadType,
+        flowWrapperParams.infeedType,
+        flowWrapperParams.sealStyle,
+      ],
       renderScene: () => React.createElement(LazyFlowWrapperScene, { params: flowWrapperParams }),
     },
     warnings: fwMetrics.warnings,

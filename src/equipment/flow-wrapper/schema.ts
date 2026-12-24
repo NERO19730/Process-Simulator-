@@ -12,6 +12,8 @@ export const DECK_HEIGHT_M = 0.9;
 
 export const FlowWrapperParamsSchema = z.object({
   flowDirection: z.enum(['L2R', 'R2L']).default('L2R'),
+  infeedType: z.enum(['lugChain', 'smartBelt']).default('lugChain'),
+  sealingHeadType: z.enum(['rotary', 'boxMotion']).default('rotary'),
   solverMode: z.enum(['bySpeed', 'byShiftOutput']).default('bySpeed'),
   speedPpm: z.coerce.number().min(20).max(300).default(120),
   targetShiftPacks: z.coerce.number().min(9600).max(432000).default(57600),
@@ -33,6 +35,8 @@ export type FlowWrapperParams = z.infer<typeof FlowWrapperParamsSchema>;
 
 export const DEFAULT_FLOW_WRAPPER_PARAMS: FlowWrapperParams = {
   flowDirection: 'L2R',
+  infeedType: 'lugChain',
+  sealingHeadType: 'rotary',
   solverMode: 'bySpeed',
   speedPpm: 120,
   targetShiftPacks: 57600,
@@ -65,6 +69,8 @@ export function sanitizeFlowWrapperParams(
 ): FlowWrapperParams {
   const preClamped = {
     flowDirection: raw.flowDirection === 'R2L' ? 'R2L' : 'L2R',
+    infeedType: raw.infeedType === 'smartBelt' ? 'smartBelt' : 'lugChain',
+    sealingHeadType: raw.sealingHeadType === 'boxMotion' ? 'boxMotion' : 'rotary',
     solverMode: raw.solverMode === 'byShiftOutput' ? 'byShiftOutput' : 'bySpeed',
     speedPpm: clampNum(raw.speedPpm, 20, 300, DEFAULT_FLOW_WRAPPER_PARAMS.speedPpm),
     targetShiftPacks: Math.round(
@@ -203,16 +209,27 @@ export function getFlowWrapperServiceEnvelope(params: FlowWrapperParams): Servic
  */
 export function getFlowWrapperPorts(params: FlowWrapperParams): EquipmentPort[] {
   const flowSign = getFlowSign(params.flowDirection);
+  const isSmartBelt = params.infeedType === 'smartBelt';
   return [
     {
       id: 'inlet',
       type: 'inlet',
-      label: { en: 'Infeed Lug Port', zh: '推杆进料端口' },
+      label: isSmartBelt
+        ? { en: 'Smart Belt Infeed Port', zh: '智能皮带进料端口' }
+        : { en: 'Infeed Lug Port', zh: '推杆进料端口' },
       position: [Number((-2.1 * flowSign).toFixed(3)), DECK_HEIGHT_M, 0],
       direction: [-flowSign, 0, 0],
       media: 'unwrapped_product',
       mediaLabel: { en: 'Unwrapped Product Stream', zh: '裸品进料流' },
-      connectionSpec: { en: '900 mm transfer deck, inline lug pitch', zh: '900 mm 输送基准面，推指节距对接' },
+      connectionSpec: isSmartBelt
+        ? {
+            en: '900 mm transfer deck, 2-stage washdown metering belt',
+            zh: '900 mm 输送基准面，两段式可水洗伺服理料带对接',
+          }
+        : {
+            en: '900 mm transfer deck, inline lug pitch',
+            zh: '900 mm 输送基准面，推指节距对接',
+          },
     },
     {
       id: 'outlet',
@@ -241,6 +258,8 @@ export const FLOW_WRAPPER_PRESETS: readonly EquipmentPreset<FlowWrapperParams>[]
     profile: 'dry-food',
     params: {
       solverMode: 'bySpeed',
+      infeedType: 'lugChain',
+      sealingHeadType: 'rotary',
       speedPpm: 180,
       productLength: 140,
       productWidth: 55,
@@ -260,12 +279,14 @@ export const FLOW_WRAPPER_PRESETS: readonly EquipmentPreset<FlowWrapperParams>[]
       zh: '湿法水洗奶酪/鲜食托盘 (95 包/分)',
     },
     description: {
-      en: 'IP66/69K washdown stainless HFFS, 165×95×40 mm gusseted @ 82% OEE',
-      zh: 'IP66/69K 高压水洗型不锈钢枕式包装，165×95×40 mm 插角袋',
+      en: 'IP66/69K washdown HFFS with Smart Belt + Box-Motion MAP jaws, 165×95×40 mm gusseted @ 82% OEE',
+      zh: 'IP66/69K 湿法水洗枕包机（智能皮带 + 往复式气调长停留横封），165×95×40 mm 插角袋',
     },
     profile: 'wet-washdown',
     params: {
       solverMode: 'bySpeed',
+      infeedType: 'smartBelt',
+      sealingHeadType: 'boxMotion',
       speedPpm: 95,
       productLength: 165,
       productWidth: 95,
@@ -285,12 +306,14 @@ export const FLOW_WRAPPER_PRESETS: readonly EquipmentPreset<FlowWrapperParams>[]
       zh: '制药泡罩二次外包 (80 包/分)',
     },
     description: {
-      en: 'GMP light-barrier secondary overwrap, 115×70×22 mm @ 90% OEE',
-      zh: 'GMP 避光防潮泡罩枕包，115×70×22 mm，90% 综合效率',
+      en: 'GMP light-barrier secondary overwrap with Box-Motion hermetic seal, 115×70×22 mm @ 90% OEE',
+      zh: 'GMP 避光防潮泡罩枕包（往复式气密横封），115×70×22 mm，90% 综合效率',
     },
     profile: 'pharma-gmp',
     params: {
       solverMode: 'bySpeed',
+      infeedType: 'lugChain',
+      sealingHeadType: 'boxMotion',
       speedPpm: 80,
       productLength: 115,
       productWidth: 70,
@@ -316,6 +339,8 @@ export const FLOW_WRAPPER_PRESETS: readonly EquipmentPreset<FlowWrapperParams>[]
     profile: 'dry-food',
     params: {
       solverMode: 'bySpeed',
+      infeedType: 'lugChain',
+      sealingHeadType: 'rotary',
       speedPpm: 25,
       productLength: 150,
       productWidth: 75,

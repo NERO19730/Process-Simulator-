@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BookOpen,
   Box,
   Camera,
   Check,
@@ -47,6 +48,8 @@ export const Header: React.FC<HeaderProps> = ({ descriptor }) => {
   const updateProjectMeta = useSimulatorStore((s) => s.updateProjectMeta);
   const pinnedSnapshots = useSimulatorStore((s) => s.pinnedSnapshots);
   const setCompareModalOpen = useSimulatorStore((s) => s.setCompareModalOpen);
+  const vendorRefsOpen = useSimulatorStore((s) => s.vendorRefsOpen);
+  const toggleVendorRefsOpen = useSimulatorStore((s) => s.toggleVendorRefsOpen);
   const getShareableUrl = useSimulatorStore((s) => s.getShareableUrl);
 
   const [copied, setCopied] = useState(false);
@@ -170,7 +173,7 @@ export const Header: React.FC<HeaderProps> = ({ descriptor }) => {
       {/* Brand */}
       <div className="flex items-center gap-2 shrink-0">
         <div className="flex h-6.5 w-6.5 items-center justify-center rounded-lg bg-slate-900 text-sky-400">
-          <Box className="h-3.5 w-3.5" />
+          <Box className="h-3.5 w-3.5" aria-hidden="true" />
         </div>
         <span className="text-[13px] font-extrabold tracking-tight text-slate-900">
           {ui.appTitle}
@@ -214,7 +217,7 @@ export const Header: React.FC<HeaderProps> = ({ descriptor }) => {
           className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-sky-400 hover:bg-sky-50 cursor-pointer whitespace-nowrap"
           title="Switch Language (EN / 中文)"
         >
-          <Languages className="h-3.5 w-3.5 text-sky-600" />
+          <Languages className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
           <span>{lang === 'en' ? 'EN/ZH' : '中文/EN'}</span>
         </button>
 
@@ -225,7 +228,7 @@ export const Header: React.FC<HeaderProps> = ({ descriptor }) => {
           className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-sky-400 hover:bg-sky-50 cursor-pointer whitespace-nowrap"
           title="Toggle Metric / Imperial Units"
         >
-          <Ruler className="h-3.5 w-3.5 text-sky-600" />
+          <Ruler className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
           <span>{units === 'metric' ? 'mm' : 'in'}</span>
         </button>
 
@@ -236,12 +239,32 @@ export const Header: React.FC<HeaderProps> = ({ descriptor }) => {
           className="flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-sky-400 hover:bg-sky-50 cursor-pointer whitespace-nowrap"
           title={ui.compareSnapshots}
         >
-          <Columns2 className="h-3.5 w-3.5 text-slate-600" />
+          <Columns2 className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
           <span className="hidden md:inline">
             {ui.compareSnapshots}
             {pinnedSnapshots.length > 0 ? ` (${pinnedSnapshots.length})` : ''}
           </span>
         </button>
+
+        {descriptor.vendorReferences.length > 0 && (
+          <button
+            type="button"
+            data-testid="toggle-vendor-refs-btn"
+            aria-expanded={vendorRefsOpen}
+            onClick={toggleVendorRefsOpen}
+            className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              vendorRefsOpen
+                ? 'border-sky-500 bg-sky-50 text-sky-800'
+                : 'border-slate-200 bg-white text-slate-700 hover:border-sky-400 hover:bg-sky-50'
+            }`}
+            title={ui.vendorRefsTitle}
+          >
+            <BookOpen className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
+            <span className="hidden md:inline">
+              {ui.vendorRefsButton} ({descriptor.vendorReferences.length})
+            </span>
+          </button>
+        )}
 
         <button
           type="button"

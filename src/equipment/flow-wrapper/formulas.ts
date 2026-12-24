@@ -89,7 +89,13 @@ export function calculateFlowWrapperMetrics(
 
   // ROM Utilities, Machine Weight & Consumables Cadence
   const estElectricalKw = Number(
-    (3.8 + (effectiveSpeedPpm / 300) * 3.2 + (filmWidthMm / 500) * 1.0).toFixed(1),
+    (
+      3.8 +
+      (effectiveSpeedPpm / 300) * 3.2 +
+      (filmWidthMm / 500) * 1.0 +
+      (params.sealingHeadType === 'boxMotion' ? 0.6 : 0) +
+      (params.infeedType === 'smartBelt' ? 0.3 : 0)
+    ).toFixed(1),
   );
   const estAirNlMin = Math.round(
     45 + (params.sealStyle === 'gusseted' ? 40 : 0) + (effectiveSpeedPpm / 300) * 35,
@@ -131,6 +137,20 @@ export function calculateFlowWrapperMetrics(
   ];
 
   const assumptions: AssumptionSummaryItem[] = [
+    {
+      label: { en: 'Infeed Architecture', zh: '进料机构' },
+      value:
+        params.infeedType === 'smartBelt'
+          ? 'Smart Metering Belt (No-Product No-Bag)'
+          : 'Lug Chain Pusher',
+    },
+    {
+      label: { en: 'Cross-Sealing Head', zh: '横封架构' },
+      value:
+        params.sealingHeadType === 'boxMotion'
+          ? 'Box-Motion Long-Dwell (MAP)'
+          : 'Rotary Dual-Jaw Crimper',
+    },
     { label: { en: 'Shift Duration', zh: '班次时长' }, value: `${shiftHours} h` },
     { label: { en: 'End-Seal Allowance', zh: '单端横封边' }, value: `${endSealMm} mm × 2` },
     { label: { en: 'Fin-Seal Lap', zh: '纵封搭接边' }, value: `${finSealMm} mm` },
@@ -165,6 +185,36 @@ export function calculateFlowWrapperMetrics(
       detail: {
         en: `Solved ${rawSolvedSpeedPpm.toFixed(1)} ppm clamped to 20 ppm; consider intermittent batch operation.`,
         zh: `反推速度 ${rawSolvedSpeedPpm.toFixed(1)} 包/分已钳制至 20 包/分；建议间歇批次生产以防热封过烫穿膜。`,
+      },
+    });
+  }
+
+  if (params.sealingHeadType === 'boxMotion' && effectiveSpeedPpm > 120) {
+    warnings.push({
+      id: 'box-motion-speed-cap',
+      severity: 'warning',
+      title: {
+        en: 'Box-Motion Head Approaching Long-Dwell Speed Limit (> 120 ppm)',
+        zh: '往复式长停留横封超速提示 (> 120 包/分)',
+      },
+      detail: {
+        en: 'Reciprocating Box-Motion long-dwell heads typically cap around 100–120 ppm due to inertial return stroke; switch to Rotary Dual-Jaw for higher throughput.',
+        zh: '双轴往复式（Box-Motion）受限于往复回程惯量，常规稳定上限约 100–120 包/分；更高速度建议切换至旋转双刀座横封。',
+      },
+    });
+  }
+
+  if (params.sealingHeadType === 'rotary' && params.productHeight > 55) {
+    warnings.push({
+      id: 'tall-product-box-motion',
+      severity: 'info',
+      title: {
+        en: 'Tall Product (> 55 mm) — Evaluate Box-Motion Sealing',
+        zh: '高厚产品 (> 55 mm) — 建议评估往复式长停留横封',
+      },
+      detail: {
+        en: 'Products above 55 mm reduce rotary jaw clearance and seal dwell window; Box-Motion long-dwell jaws improve hermetic seal integrity on tall or MAP packs.',
+        zh: '高度超过 55 mm 会压缩旋转刀座过料净空与有效热封时间；高厚或气调（MAP）产品建议评估往复式长停留横封头。',
       },
     });
   }

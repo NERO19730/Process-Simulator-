@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import {
   ArrowLeftRight,
+  BookOpen,
   DoorOpen,
   GitCommitHorizontal,
   Layers,
@@ -19,9 +20,13 @@ const SPEED_OPTIONS = [0.5, 1, 2] as const;
 
 export interface PlaybackBarProps {
   flowDirection: FlowDirection;
+  vendorRefsCount?: number;
 }
 
-export const PlaybackBar: React.FC<PlaybackBarProps> = ({ flowDirection }) => {
+export const PlaybackBar: React.FC<PlaybackBarProps> = ({
+  flowDirection,
+  vendorRefsCount = 0,
+}) => {
   const lang = useSimulatorStore((s) => s.lang);
   const isPlaying = useSimulatorStore((s) => s.isPlaying);
   const togglePlaying = useSimulatorStore((s) => s.togglePlaying);
@@ -39,6 +44,9 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ flowDirection }) => {
   const setShowOperatorAccess = useSimulatorStore((s) => s.setShowOperatorAccess);
   const serviceAccessMode = useSimulatorStore((s) => s.serviceAccessMode);
   const setServiceAccessMode = useSimulatorStore((s) => s.setServiceAccessMode);
+  const vendorRefsOpen = useSimulatorStore((s) => s.vendorRefsOpen);
+  const setVendorRefsOpen = useSimulatorStore((s) => s.setVendorRefsOpen);
+  const toggleVendorRefsOpen = useSimulatorStore((s) => s.toggleVendorRefsOpen);
   const getActiveExplode = useSimulatorStore((s) => s.getActiveExplode);
   const setActiveExplode = useSimulatorStore((s) => s.setActiveExplode);
   const activeExplode = useSimulatorStore((s) => {
@@ -47,7 +55,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ flowDirection }) => {
     return s.casePackerParams.explode;
   });
 
-  // Keyboard shortcuts: Space toggles Play/Pause, Escape exits Presentation Mode
+  // Keyboard shortcuts: Space toggles Play/Pause, Escape closes OEM drawer first, then exits Presentation Mode
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -55,13 +63,17 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ flowDirection }) => {
       if (e.code === 'Space') {
         e.preventDefault();
         togglePlaying();
-      } else if (e.code === 'Escape' && presentationMode) {
-        setPresentationMode(false);
+      } else if (e.code === 'Escape') {
+        if (vendorRefsOpen) {
+          setVendorRefsOpen(false);
+        } else if (presentationMode) {
+          setPresentationMode(false);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [togglePlaying, presentationMode, setPresentationMode]);
+  }, [togglePlaying, vendorRefsOpen, setVendorRefsOpen, presentationMode, setPresentationMode]);
 
   const ui = UI_STRINGS[lang];
   const isExploded = activeExplode > 0;
@@ -128,6 +140,25 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ flowDirection }) => {
           <Layers className="h-3 w-3" />
           <span>{isExploded ? `${activeExplode}%` : lang === 'zh' ? '爆炸' : 'Explode'}</span>
         </button>
+
+        {vendorRefsCount > 0 && (
+          <button
+            type="button"
+            data-testid="dock-toggle-vendor-refs"
+            aria-expanded={vendorRefsOpen}
+            onClick={toggleVendorRefsOpen}
+            className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+              vendorRefsOpen
+                ? 'border-sky-500 bg-sky-50 text-sky-800'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-sky-400 hover:text-sky-700'
+            }`}
+          >
+            <BookOpen className="h-3 w-3" aria-hidden="true" />
+            <span>
+              {ui.vendorRefsButton} ({vendorRefsCount})
+            </span>
+          </button>
+        )}
 
         <div className="mx-0.5 h-4 w-px bg-slate-200" />
 

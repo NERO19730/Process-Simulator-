@@ -90,4 +90,34 @@ describe('Horizontal Flow Wrapper (HFFS) Formulas & Guardrails', () => {
       expect(metrics.effectiveShiftPacks).toBeGreaterThan(0);
     }
   });
+
+  it('triggers Box-Motion speed cap warning, tall-product rotary advisory, and power delta', () => {
+    const base = calculateFlowWrapperMetrics(DEFAULT_FLOW_WRAPPER_PARAMS);
+    const boxFast = calculateFlowWrapperMetrics({
+      ...DEFAULT_FLOW_WRAPPER_PARAMS,
+      infeedType: 'smartBelt',
+      sealingHeadType: 'boxMotion',
+      speedPpm: 160,
+    });
+    expect(boxFast.warnings.some((w) => w.id === 'box-motion-speed-cap')).toBe(true);
+    const baseKw = Number.parseFloat(base.utilities[0].metricValue);
+    const boxFastKw = Number.parseFloat(boxFast.utilities[0].metricValue);
+    expect(boxFastKw).toBeGreaterThan(baseKw);
+
+    const tallRotary = calculateFlowWrapperMetrics({
+      ...DEFAULT_FLOW_WRAPPER_PARAMS,
+      sealingHeadType: 'rotary',
+      productHeight: 65,
+    });
+    expect(tallRotary.warnings.some((w) => w.id === 'tall-product-box-motion')).toBe(true);
+  });
+
+  it('sanitizes invalid infeedType and sealingHeadType safely back to defaults', () => {
+    const cleaned = sanitizeFlowWrapperParams({
+      infeedType: 'teleportBelt' as never,
+      sealingHeadType: 'laserWeld' as never,
+    });
+    expect(cleaned.infeedType).toBe('lugChain');
+    expect(cleaned.sealingHeadType).toBe('rotary');
+  });
 });
