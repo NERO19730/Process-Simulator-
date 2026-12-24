@@ -2,7 +2,7 @@
 
 Interactive 3D CAD **Technical Illustration** simulator for **food, pharmaceutical, and bioprocess/packaging equipment**, highlighted with bilingual engineering specifications, unidirectional reverse-sizing solvers, 14-view interactive ViewCube navigation, and 1-click 4-View CAD Engineering Sheet PNG export.
 
-> **Status**: **MVP Complete (`v3.0`)** — All 3 Equipment Vertical Slices (`Horizontal Flow Wrapper`, `Anaerobic Biodigester`, `Automatic Case Packer`), 14-view ViewCube, 4-View CAD Sheet Exporter, Vitest Guardrail Audit Suite (31 tests), and GitHub Actions CI implemented and verified.
+> **Status**: **MVP Complete (`v3.0`)** — All 3 Equipment Vertical Slices (`Horizontal Flow Wrapper`, `Anaerobic Biodigester`, `Automatic Case Packer`), 14-view ViewCube, 4-View CAD Sheet Exporter, Vitest Guardrail Audit Suite (42 tests), link-only real-OEM references on Flow Wrapper, and GitHub Actions CI + Cloudflare Pages auto-deploy implemented and verified.
 
 ---
 
@@ -19,7 +19,7 @@ Interactive 3D CAD **Technical Illustration** simulator for **food, pharmaceutic
   - CAD Technical Illustration shading with restrained `EdgesGeometry` outlines, dynamic bounding-sphere `near`/`far` camera clipping, and sorted transparent guards/films (`depthWrite: false`).
   - Interactive **14-View CAD ViewCube** (6 orthographic faces + 8 isometric corners) with smooth GSAP camera snapping + 1-click **Perspective ↔ Orthographic** toggle.
 - **3 Complete MVP Equipment Vertical Slices (`1 unit = 1.00 meter`)**:
-  1. **Slice #1 — Horizontal Flow Wrapper (`HFFS-4200`)**: 9 subassemblies, 1:1 phase-synchronized infeed pusher lugs & dual-jaw rotary end-seal crimpers, `Speed ↔ 8h Shift Output` reverse solver, adjustable film/guard transparency, and 3 industry presets.
+  1. **Slice #1 — Horizontal Flow Wrapper (`HFFS-4200`)**: 9 subassemblies, switchable `Lug Chain ↔ Smart Belt` infeed and `Rotary ↔ Box Motion` end-seal crimpers, eye-mark photocell & dancer tension arm, `Speed ↔ 8h Shift Output` reverse solver, adjustable film/guard transparency, 3 industry presets, and 3 verified link-only real-OEM video/site references (Syntegon, ULMA, IMA Ilapak).
   2. **Slice #2 — Anaerobic Biodigester (`AD-CSTR-520`)**: 8 subassemblies, `LatheGeometry` `thetaLength` + **solid radial wall-thickness Cap Meshes** (zero `ClippingPlane` paper-shell artifacts), 4 stratified internal media layers, 84-instance rising biogas bubble field (`InstancedMesh`), and `Tank Volume ↔ Target HRT` reverse solver.
   3. **Slice #3 — Automatic Case Packer (`ACP-TS-300`)**: 8 subassemblies, live **Top-Load 2-Axis Vacuum Gantry ↔ Side-Load Horizontal Servo Pusher** architecture switch, dynamic `C × R × L` pack collation array, 4-flap RSC carton folding sequence, and `Pack Infeed ↔ Case Rate` reverse solver.
 - **Engineering Deliverables**:
@@ -47,28 +47,32 @@ npm run build
 
 ## Cloudflare Pages Deployment
 
-Connect this GitHub repository directly to **Cloudflare Pages**:
-- **Build command**: `npm run build`
-- **Build output directory**: `dist`
-- **Node.js version**: `22` (`NODE_VERSION=22`)
-- SPA routing fallback is preconfigured in [`public/_redirects`](public/_redirects).
+Production (`https://process-simulator.pages.dev`) deploys automatically from GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) on every push to `main` (and manual `workflow_dispatch` on `main`) **only after** `npm run typecheck`, `npm test`, and `npm run build` all pass:
+
+- Publishes the verified `dist/` bundle directly with Wrangler (`npx --yes wrangler@4 pages deploy dist --project-name=process-simulator --branch=main`) so Cloudflare does not rebuild twice. Native Cloudflare Pages Git auto-deployments are disabled.
+- **Required GitHub Repository Secrets**:
+  - `CLOUDFLARE_API_TOKEN` — Account API Token with `Pages Write` permission
+  - `CLOUDFLARE_ACCOUNT_ID` — Target Cloudflare Account ID
+- **Pull requests** run full verification (`typecheck`, `test`, `build`) without touching secrets or modifying production.
+- SPA routing fallback ([`public/_redirects`](public/_redirects)) and crawler headers ([`public/_headers`](public/_headers)) are bundled into `dist/`.
 
 ## Repository Structure
 
 ```text
 Process-Simulator-/
-├── .github/workflows/ci.yml    # CI workflow (tsc + vitest + vite build)
+├── .github/workflows/ci.yml    # CI & auto-deploy (tsc + vitest + vite build + Wrangler Pages deploy)
 ├── docs/
 │   ├── plans/                  # Versioned architecture & dev plans (v3.0)
 │   └── DRIVE_STRUCTURE.md      # Google Drive folder IDs & asset boundary
 ├── public/
+│   ├── _headers                # Cloudflare Pages response headers
 │   └── _redirects              # Cloudflare Pages SPA fallback
 └── src/
     ├── core/                   # Types, 14-view ViewCube math, units, i18n, store, URL codec, clock
     ├── primitives3d/           # Technical Illustration materials, TechnicalMesh, SpecPin3D, ports
     ├── components/
     │   ├── viewport/           # Single R3F Canvas, CSS-3D ViewCube, 4-View CAD Sheet exporter
-    │   └── studio/             # Header, ControlPanel, MetricsBar, PlaybackBar, SpecInspector
+    │   └── studio/             # Header, ControlPanel, MetricsBar, PlaybackBar, SpecInspector, VendorReferencesDrawer
     └── equipment/
         ├── registry.ts         # React.lazy() on-demand 3D equipment registry
         ├── flow-wrapper/       # Slice #1 (HFFS)

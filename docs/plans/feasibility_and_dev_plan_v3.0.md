@@ -16,7 +16,7 @@
 | **核心差异化能力** | **爆炸图滑块（Exploded View 0%–100%）** + **剖视/防护罩透明度** + **反向选型（单向 Solver 模式）** + **一键导出 CAD 四视图工程拼版图（Top/Front/Side/Iso + 外廓尺寸 + Title Block）** |
 | **架构与扩展原则** | **轻量声明式 Spec（尺寸/端口/标注/爆炸偏移）+ 纯 TypeScript 运动学（`update(simTime, params)`）**；强制 `1 unit = 1 meter` 与标准 `ports[]` 端口契约，为后续多机产线串联零返工铺路 |
 | **语言与单位** | **EN（默认） / ZH** 双语；**Metric（默认） / Imperial** 双单位即时换算 |
-| **分享、存储与托管** | 无登录纯前端 + URL 参数快照分享；**托管目标：Cloudflare Pages**（`dist/` + `public/_redirects`）；Google Drive 作为工程参考与导出归档盘，Sheets 同步留作构建期单向脚本 |
+| **分享、存储与托管** | 无登录纯前端 + URL 参数快照分享；**托管目标：Cloudflare Pages**（`dist/` + `public/_redirects`，由 GitHub Actions 通过 Wrangler 在校验与构建通过后自动上传发布）；Google Drive 作为工程参考与导出归档盘，Sheets 同步留作构建期单向脚本 |
 
 ---
 
@@ -137,7 +137,7 @@ Process-Simulator-/
 │   │       ├── FlowWrapperScene.tsx    # 3D 参数化装配 + 纯 simTime 同步运动学
 │   │       └── __tests__/formulas.test.ts
 │   └── App.tsx
-├── .github/workflows/ci.yml            # tsc + vitest + vite build
+├── .github/workflows/ci.yml            # tsc + vitest + vite build + Wrangler Pages 自动发布
 ├── index.html
 ├── package.json
 ├── tsconfig.json
@@ -166,7 +166,7 @@ flowchart LR
 - **验收标准**：
   - `npm run build`、`tsc --noEmit`、`vitest run` 全部通过；
   - 浏览器实测：14 个 ViewCube 热区切换丝滑准确、`L2R/R2L` 无黑面/无倒字、爆炸图不穿地且 Pin 跟随、4-View 导出图清晰无黑屏；
-  - 推送至 GitHub `main`（或分支）即可直接连接 **Cloudflare Pages** 自动部署。
+  - 推送至 GitHub `main` 且 CI（`typecheck` / `vitest` / `build`）全部通过后，由 GitHub Actions 通过 Wrangler 直接上传 `dist/` 自动部署至 **Cloudflare Pages**（已关闭 Cloudflare 原生 Git 自动构建以避免重复打包）。
 
 ### Slice #2 & Slice #3（复刻成功模板）
 - **Biodigester**：重点验证 `thetaLength` 实心半剖罐体 + 4 层介质 + `InstancedMesh` 沼气泡 + `Volume ↔ HRT` 反向选型。
