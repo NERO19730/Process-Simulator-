@@ -1,6 +1,7 @@
 import type {
   BilingualText,
   EquipmentId,
+  HygienicEquipmentMode,
   HygienicProfile,
   SubassemblySpec,
 } from './types';
@@ -103,6 +104,17 @@ function appendSpecEntry(
   return [...spec.keySpecs, entry];
 }
 
+function resolveHygienicMode(modeOrEquipmentId: HygienicEquipmentMode | EquipmentId): HygienicEquipmentMode {
+  if (
+    modeOrEquipmentId === 'packaging-line' ||
+    modeOrEquipmentId === 'utility-vessel' ||
+    modeOrEquipmentId === 'sanitary-process'
+  ) {
+    return modeOrEquipmentId;
+  }
+  return modeOrEquipmentId === 'biodigester' ? 'utility-vessel' : 'packaging-line';
+}
+
 /**
  * Applies Hygienic / Washdown environment modifiers immutably to equipment subassembly specs.
  * Never mutates source spec constants and never modifies explode offsets (Guardrail #7).
@@ -110,9 +122,10 @@ function appendSpecEntry(
 export function applyHygienicProfileToSpecs(
   specs: readonly SubassemblySpec[],
   profile: HygienicProfile,
-  equipmentId: EquipmentId,
+  modeOrEquipmentId: HygienicEquipmentMode | EquipmentId,
 ): SubassemblySpec[] {
   const def = HYGIENIC_PROFILES[profile];
+  const mode = resolveHygienicMode(modeOrEquipmentId);
 
   return specs.map((base) => {
     const spec: SubassemblySpec = {
@@ -123,7 +136,7 @@ export function applyHygienicProfileToSpecs(
       commonPitfall: { ...base.commonPitfall },
     };
 
-    if (equipmentId === 'biodigester') {
+    if (mode === 'utility-vessel') {
       if (base.id === 'insulated-shell') {
         if (profile === 'wet-washdown') {
           spec.materialSpec = {
@@ -159,7 +172,30 @@ export function applyHygienicProfileToSpecs(
       return spec;
     }
 
-    // Flow Wrapper & Case Packer profile overrides
+    if (mode === 'sanitary-process') {
+      if (spec.index === 1) {
+        spec.keySpecs = appendSpecEntry(spec, {
+          label: { en: 'Process Hygiene', zh: '工艺卫生等级' },
+          value: {
+            en:
+              profile === 'pharma-gmp'
+                ? '316L electropolished wetted path (Ra ≤ 0.4 μm), orbital welds, IQ/OQ ready'
+                : profile === 'wet-washdown'
+                  ? 'IP66/69K exterior, 3-A / EHEDG drainable 316L wetted path, PTFE/EPDM seals'
+                  : 'AISI 316L product contact, AISI 304 skid frame, IP65 field instrumentation',
+            zh:
+              profile === 'pharma-gmp'
+                ? '316L 电解抛光接触面 (Ra ≤ 0.4 μm)，自动轨道焊，支持 IQ/OQ 验证'
+                : profile === 'wet-washdown'
+                  ? 'IP66/69K 外防护，3-A / EHEDG 自排空 316L 接触面，PTFE/EPDM 密封'
+                  : 'AISI 316L 物料接触面，AISI 304 撬座机架，IP65 现场仪表',
+          },
+        });
+      }
+      return spec;
+    }
+
+    // Packaging line profile overrides (continuous & intermittent machines)
     if (base.id === 'frame-cabinet' || base.id === 'portal-frame') {
       if (profile === 'dry-food') {
         spec.keySpecs = appendSpecEntry(spec, {

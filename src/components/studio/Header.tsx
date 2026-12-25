@@ -17,7 +17,7 @@ import {
   Share2,
 } from 'lucide-react';
 import type { ActiveEquipmentDescriptor } from '../viewport/SceneViewport';
-import { UI_STRINGS, t } from '../../core/i18n';
+import { UI_STRINGS } from '../../core/i18n';
 import { useSimulatorStore } from '../../core/store';
 import { viewportBridge } from '../../core/cameraBus';
 import { downloadDxfFile, generateTopViewDxf } from '../../core/dxfExport';
@@ -27,15 +27,13 @@ import {
   copyTextToClipboard,
   type SpecExportPayload,
 } from '../../core/specClipboard';
-import { EQUIPMENT_CATALOG } from '../../equipment/registry';
+import { EquipmentCatalogPopover } from './EquipmentCatalogPopover';
 
 export interface HeaderProps {
   descriptor: ActiveEquipmentDescriptor;
 }
 
 export const Header: React.FC<HeaderProps> = ({ descriptor }) => {
-  const equipmentId = useSimulatorStore((s) => s.equipmentId);
-  const setEquipmentId = useSimulatorStore((s) => s.setEquipmentId);
   const lang = useSimulatorStore((s) => s.lang);
   const setLang = useSimulatorStore((s) => s.setLang);
   const units = useSimulatorStore((s) => s.units);
@@ -152,6 +150,7 @@ export const Header: React.FC<HeaderProps> = ({ descriptor }) => {
       clearanceZones: descriptor.clearanceZones,
       ports: descriptor.ports,
       projectMeta,
+      footprintShape: descriptor.dxfFootprint,
     });
     const slug = (projectMeta.equipmentTag || descriptor.code).toLowerCase().replace(/[^a-z0-9-]+/g, '-');
     downloadDxfFile(dxf, `process-simulator-${slug}-${units}-top.dxf`);
@@ -180,33 +179,8 @@ export const Header: React.FC<HeaderProps> = ({ descriptor }) => {
         </span>
       </div>
 
-      {/* Equipment Switcher */}
-      <nav
-        aria-label="Equipment Selector"
-        className="flex items-center gap-0.5 rounded-full border border-slate-200 bg-slate-100/90 p-0.5"
-      >
-        {EQUIPMENT_CATALOG.map((item) => {
-          const active = equipmentId === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              disabled={!item.available}
-              data-equipment-tab={item.id}
-              onClick={() => item.available && setEquipmentId(item.id)}
-              className={`rounded-full px-3 py-1 text-xs font-semibold transition-all whitespace-nowrap ${
-                active
-                  ? 'bg-white text-slate-900 shadow-xs cursor-pointer'
-                  : item.available
-                    ? 'text-slate-600 hover:text-slate-900 cursor-pointer'
-                    : 'text-slate-400 cursor-not-allowed opacity-60'
-              }`}
-            >
-              {t(item.shortName, lang)}
-            </button>
-          );
-        })}
-      </nav>
+      {/* Categorized Equipment Catalog Switcher */}
+      <EquipmentCatalogPopover />
 
       {/* Right Utility Bar */}
       <div className="flex items-center gap-1.5 shrink-0">

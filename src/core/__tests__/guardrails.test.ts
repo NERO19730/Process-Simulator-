@@ -1,18 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FLOW_WRAPPER_SPECS } from '../../equipment/flow-wrapper/specs';
-import { FLOW_WRAPPER_VENDOR_REFERENCES } from '../../equipment/flow-wrapper/references';
-import { BIODIGESTER_SPECS } from '../../equipment/biodigester/specs';
-import { BIODIGESTER_VENDOR_REFERENCES } from '../../equipment/biodigester/references';
-import { CASE_PACKER_SPECS } from '../../equipment/case-packer/specs';
-import { CASE_PACKER_VENDOR_REFERENCES } from '../../equipment/case-packer/references';
-import { sanitizeFlowWrapperParams } from '../../equipment/flow-wrapper/schema';
-import { calculateFlowWrapperMetrics } from '../../equipment/flow-wrapper/formulas';
-import { sanitizeBiodigesterParams } from '../../equipment/biodigester/schema';
-import { calculateBiodigesterMetrics } from '../../equipment/biodigester/formulas';
-import { sanitizeCasePackerParams } from '../../equipment/case-packer/schema';
-import { calculateCasePackerMetrics } from '../../equipment/case-packer/formulas';
+import { EQUIPMENT_CATEGORY_MAP } from '../../equipment/categories';
+import { EQUIPMENT_CODECS, EQUIPMENT_IDS, type EquipmentParamsMap } from '../../equipment/codecs';
+import { EQUIPMENT_CATALOG, EQUIPMENT_MODULE_MAP } from '../../equipment/registry';
+import type { EquipmentModuleDefinition } from '../../equipment/moduleContract';
+import type { EquipmentId } from '../types';
 import { parseUrlSnapshot, serializeUrlSnapshot } from '../urlState';
 
 const REPO_ROOT = path.resolve(__dirname, '../../..');
@@ -33,8 +26,11 @@ function collectSourceFiles(dir: string): string[] {
   return results;
 }
 
-describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Audit', () => {
+describe('Process-Simulator v3.0 — Registry-Driven 12 Non-Negotiable Engineering Guardrails Audit', () => {
   const sourceFiles = collectSourceFiles(SRC_ROOT);
+  const allModules = Object.values(EQUIPMENT_MODULE_MAP) as Array<
+    EquipmentModuleDefinition<EquipmentId>
+  >;
 
   it('Guardrail #3: prohibits negative scale mirroring across all 3D source files', () => {
     for (const file of sourceFiles) {
@@ -45,17 +41,22 @@ describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Au
     }
   });
 
-  it('Guardrail #4: prohibits fragile ClippingPlane and verifies Biodigester solid Cap Mesh cutaway', () => {
+  it('Guardrail #4: prohibits fragile ClippingPlane and verifies shared solid LatheGeometry cutaway', () => {
     for (const file of sourceFiles) {
       const content = fs.readFileSync(file, 'utf8');
       expect(content).not.toMatch(/THREE\.Plane\s*\(/);
       expect(content).not.toMatch(/clippingPlanes/);
     }
+    const cadGeomCode = fs.readFileSync(path.join(SRC_ROOT, 'primitives3d/cadGeometry.ts'), 'utf8');
+    expect(cadGeomCode).toContain('LatheGeometry');
+    expect(cadGeomCode).toContain('buildSolidAnnularCutaway');
+    expect(cadGeomCode).toContain('buildConicalFrustumCutaway');
+
     const bioScene = fs.readFileSync(
       path.join(SRC_ROOT, 'equipment/biodigester/BiodigesterScene.tsx'),
       'utf8',
     );
-    expect(bioScene).toContain('LatheGeometry');
+    expect(bioScene).toContain('buildSolidAnnularCutaway');
     expect(bioScene).toContain('shellCap');
     expect(bioScene).toContain('instancedMesh');
   });
@@ -68,12 +69,8 @@ describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Au
     expect(materialsCode).toContain('depthWrite: false');
   });
 
-  it('Guardrail #7: guarantees y >= 0 floor-safe explode offsets across all 25 subassemblies of all 3 MVP machines', () => {
-    const allSpecs = [
-      ...FLOW_WRAPPER_SPECS,
-      ...BIODIGESTER_SPECS,
-      ...CASE_PACKER_SPECS,
-    ];
+  it('Guardrail #7: guarantees y >= 0 floor-safe explode offsets across all subassemblies of every registered machine', () => {
+    const allSpecs = allModules.flatMap((m) => m.specs);
     expect(allSpecs.length).toBeGreaterThanOrEqual(25);
 
     for (const spec of allSpecs) {
@@ -87,8 +84,8 @@ describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Au
     }
   });
 
-  it('Guardrail #9: prevents NaN/Infinity under adversarial solver inputs across all 3 MVP machines', () => {
-    const adversarial = {
+  it('Guardrail #9: prevents NaN/Infinity under adversarial solver inputs across every registered machine', () => {
+    const adversarial: Record<string, unknown> = {
       speedPpm: Number.NaN,
       targetShiftPacks: Number.POSITIVE_INFINITY,
       productLength: -999,
@@ -99,19 +96,29 @@ describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Au
       colsC: 0,
       rowsR: -3,
       layersL: 99,
+      explode: Number.NaN,
+      guardOpacity: -120,
+      cutawayAngleDeg: 999,
     };
 
-    const fw = calculateFlowWrapperMetrics(sanitizeFlowWrapperParams(adversarial));
-    expect(Number.isFinite(fw.effectiveSpeedPpm)).toBe(true);
-    expect(Number.isFinite(fw.filmWebSpeedMpm)).toBe(true);
+    for (const mod of allModules) {
+      const codec = EQUIPMENT_CODECS[mod.id];
+      const safe = codec.sanitizeParams(adversarial) as EquipmentParamsMap[EquipmentId];
+      expect(Number.isFinite(safe.explode)).toBe(true);
+      expect(safe.explode).toBeGreaterThanOrEqual(0);
+      expect(safe.explode).toBeLessThanOrEqual(100);
 
-    const bio = calculateBiodigesterMetrics(sanitizeBiodigesterParams(adversarial));
-    expect(Number.isFinite(bio.hrtDays)).toBe(true);
-    expect(Number.isFinite(bio.dailyBiogasNm3d)).toBe(true);
-
-    const cp = calculateCasePackerMetrics(sanitizeCasePackerParams(adversarial));
-    expect(Number.isFinite(cp.effectiveCasesPerMin)).toBe(true);
-    expect(cp.packsPerCase).toBeGreaterThanOrEqual(1);
+      const bundle = mod.computeBundle(safe, 'dry-food', 'en');
+      expect(bundle.metrics.length).toBeGreaterThan(0);
+      expect(Number.isFinite(bundle.envelope.lengthM)).toBe(true);
+      expect(Number.isFinite(bundle.envelope.widthM)).toBe(true);
+      expect(Number.isFinite(bundle.envelope.heightM)).toBe(true);
+      expect(Number.isFinite(bundle.envelope.cameraBoundingRadiusM)).toBe(true);
+      for (const card of bundle.metrics) {
+        expect(card.metricValue).not.toContain('NaN');
+        expect(card.imperialValue).not.toContain('NaN');
+      }
+    }
   });
 
   it('Guardrail #10: enforces globally single <Canvas> instance with preserveDrawingBuffer: false', () => {
@@ -134,7 +141,7 @@ describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Au
     expect(viewportCode).toContain('preserveDrawingBuffer: false');
   });
 
-  it('Guardrail #11 & #12: verifies zero external CDN fonts/HDRs, lazy-loaded equipment chunks, Cloudflare _redirects, and zero Google API runtime calls', () => {
+  it('Guardrail #11 & #12: verifies zero external CDN assets, lazy-loaded chunks without eager startup prewarm, _redirects, and zero Google API runtime calls', () => {
     const indexHtml = fs.readFileSync(path.join(REPO_ROOT, 'index.html'), 'utf8');
     expect(indexHtml).not.toMatch(/fonts\.googleapis\.com/);
     expect(indexHtml).not.toMatch(/(?:href|src)=["']https?:\/\//i);
@@ -146,10 +153,13 @@ describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Au
       path.join(SRC_ROOT, 'equipment/registry.ts'),
       'utf8',
     );
-    expect(registryCode).toContain("import('./flow-wrapper/FlowWrapperScene')");
-    expect(registryCode).toContain("import('./biodigester/BiodigesterScene')");
-    expect(registryCode).toContain("import('./case-packer/CasePackerScene')");
+    for (const id of EQUIPMENT_IDS) {
+      expect(registryCode).toMatch(new RegExp(`import\\(['"]\\.\\/${id}\\/[^'"]+Scene['"]\\)`));
+    }
     expect(registryCode).toContain('React.lazy(');
+    expect(registryCode).toContain('preloadEquipmentScene');
+    // Must not eagerly preload all chunks on startup
+    expect(registryCode).not.toMatch(/window\.setTimeout\(/);
 
     for (const file of sourceFiles) {
       const content = fs.readFileSync(file, 'utf8');
@@ -158,7 +168,43 @@ describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Au
     }
   });
 
-  it('round-trips URL snapshots for Slice #2 Biodigester and Slice #3 Case Packer', () => {
+  it('validates category taxonomy and catalog completeness for every registered equipment', () => {
+    expect(EQUIPMENT_CATALOG.length).toBe(EQUIPMENT_IDS.length);
+    for (const item of EQUIPMENT_CATALOG) {
+      expect(EQUIPMENT_CATEGORY_MAP[item.categoryId]).toBeDefined();
+      expect(item.code.trim().length).toBeGreaterThan(0);
+      expect(item.name.en.trim().length).toBeGreaterThan(0);
+      expect(item.name.zh.trim().length).toBeGreaterThan(0);
+      expect(item.shortName.en.trim().length).toBeGreaterThan(0);
+      expect(item.shortName.zh.trim().length).toBeGreaterThan(0);
+      expect(item.tagline.en.trim().length).toBeGreaterThan(0);
+      expect(item.tagline.zh.trim().length).toBeGreaterThan(0);
+      expect(item.keywords.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('round-trips URL snapshots for every registered equipment', () => {
+    for (const mod of allModules) {
+      const defaults = EQUIPMENT_CODECS[mod.id].defaultParams as unknown as Record<string, unknown>;
+      const query = serializeUrlSnapshot({
+        equipmentId: mod.id,
+        lang: 'zh',
+        units: 'metric',
+        projection: 'perspective',
+        activeView: 'front',
+        playbackSpeed: 1,
+        activeParams: {
+          ...defaults,
+          flowDirection: 'R2L',
+          explode: 50,
+        },
+      });
+      const parsed = parseUrlSnapshot(query);
+      expect(parsed.equipmentId).toBe(mod.id);
+      expect(parsed.equipmentParams?.[mod.id]?.flowDirection).toBe('R2L');
+      expect(parsed.equipmentParams?.[mod.id]?.explode).toBe(50);
+    }
+
     const bioUrl = serializeUrlSnapshot({
       equipmentId: 'biodigester',
       lang: 'zh',
@@ -177,7 +223,6 @@ describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Au
       },
     });
     const parsedBio = parseUrlSnapshot(bioUrl);
-    expect(parsedBio.equipmentId).toBe('biodigester');
     expect(parsedBio.biodigesterParams?.agitatorType).toBe('submersibleMast');
     expect(parsedBio.biodigesterParams?.heatingType).toBe('externalExchanger');
     expect(parsedBio.biodigesterParams?.solverMode).toBe('byHRT');
@@ -200,7 +245,6 @@ describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Au
       },
     });
     const parsedCp = parseUrlSnapshot(cpUrl);
-    expect(parsedCp.equipmentId).toBe('case-packer');
     expect(parsedCp.casePackerParams?.loadStyle).toBe('sideLoad');
     expect(parsedCp.casePackerParams?.sealingType).toBe('hotMelt');
     expect(parsedCp.casePackerParams?.colsC).toBe(4);
@@ -220,23 +264,16 @@ describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Au
       },
     });
     const parsedFw = parseUrlSnapshot(fwUrl);
-    expect(parsedFw.equipmentId).toBe('flow-wrapper');
     expect(parsedFw.flowWrapperParams?.infeedType).toBe('smartBelt');
     expect(parsedFw.flowWrapperParams?.sealingHeadType).toBe('boxMotion');
   });
 
-  it('enforces link-only real-OEM references across all 3 slices (2-3 curated links each, zero iframes/embeds/remote thumbnails)', () => {
-    const allRefSets = [
-      { id: 'flow-wrapper', refs: FLOW_WRAPPER_VENDOR_REFERENCES },
-      { id: 'biodigester', refs: BIODIGESTER_VENDOR_REFERENCES },
-      { id: 'case-packer', refs: CASE_PACKER_VENDOR_REFERENCES },
-    ];
+  it('enforces link-only real-OEM references across all registered machines (2-3 curated links each, zero iframes/embeds/remote thumbnails)', () => {
+    for (const mod of allModules) {
+      expect(mod.vendorReferences.length, `${mod.id} ref count`).toBeGreaterThanOrEqual(2);
+      expect(mod.vendorReferences.length, `${mod.id} ref count`).toBeLessThanOrEqual(3);
 
-    for (const set of allRefSets) {
-      expect(set.refs.length, `${set.id} ref count`).toBeGreaterThanOrEqual(2);
-      expect(set.refs.length, `${set.id} ref count`).toBeLessThanOrEqual(3);
-
-      for (const ref of set.refs) {
+      for (const ref of mod.vendorReferences) {
         expect(ref.videoUrl).toMatch(/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{6,}$/);
         expect(ref.vendorWebsiteUrl).toMatch(/^https:\/\//);
         expect(ref.solutionAngle.en.trim().length).toBeGreaterThan(0);

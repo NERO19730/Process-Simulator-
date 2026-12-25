@@ -1,6 +1,7 @@
 import type {
   BoundingEnvelope,
   ClearanceZone2D,
+  DxfFootprintShape,
   EquipmentId,
   EquipmentPort,
   FlowDirection,
@@ -21,6 +22,7 @@ export interface TopViewDxfParams {
   clearanceZones: readonly ClearanceZone2D[];
   ports: readonly EquipmentPort[];
   projectMeta?: ProjectMeta;
+  footprintShape?: DxfFootprintShape;
 }
 
 const INCHES_PER_METER = 39.37007874015748;
@@ -102,6 +104,7 @@ export function generateTopViewDxf(params: TopViewDxfParams): string {
     clearanceZones,
     ports,
     projectMeta,
+    footprintShape,
   } = params;
 
   const scale = units === 'imperial' ? INCHES_PER_METER : 1000;
@@ -118,9 +121,16 @@ export function generateTopViewDxf(params: TopViewDxfParams): string {
   const halfW = envelope.widthM / 2;
   entities.push(dxfRect('EQUIPMENT', sx(-halfL), sy(halfW), sx(halfL), sy(-halfW)));
 
-  if (equipmentId === 'biodigester') {
+  const shape = footprintShape ?? (equipmentId === 'biodigester' ? 'circular-tank' : 'rect');
+  if (shape === 'circular-tank') {
     const tankRadius = Math.max(1.0, (envelope.widthM - 0.75) / 2);
     entities.push(dxfCircle('EQUIPMENT', 0, 0, sx(tankRadius)));
+  } else if (shape === 'multi-tank-skid') {
+    const tankRadius = Math.min(envelope.widthM * 0.24, envelope.lengthM * 0.13);
+    const offset = tankRadius * 2.35;
+    for (const uTank of [-offset, 0, offset]) {
+      entities.push(dxfCircle('EQUIPMENT', sx(uTank), sy(-envelope.widthM * 0.12), sx(tankRadius)));
+    }
   }
 
   // Flow direction arrow along centerline

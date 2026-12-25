@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Pin, Trash2, Upload, X } from 'lucide-react';
 import type { PinnedSnapshot } from '../../core/types';
 import type { ActiveEquipmentDescriptor } from '../viewport/SceneViewport';
@@ -7,6 +7,11 @@ import { HYGIENIC_PROFILES } from '../../core/hygienicProfiles';
 import { formatEnvelopeM } from '../../core/units';
 import { buildSnapshotComparisonTsv, copyTextToClipboard } from '../../core/specClipboard';
 import { useSimulatorStore } from '../../core/store';
+import { getEquipmentModule } from '../../equipment/registry';
+import { EQUIPMENT_CATEGORY_MAP } from '../../equipment/categories';
+import type { EquipmentModuleDefinition } from '../../equipment/moduleContract';
+import type { EquipmentId } from '../../core/types';
+import type { EquipmentParamsMap } from '../../equipment/codecs';
 
 export interface CompareModalProps {
   descriptor: ActiveEquipmentDescriptor;
@@ -19,9 +24,7 @@ export const CompareModal: React.FC<CompareModalProps> = ({ descriptor }) => {
   const units = useSimulatorStore((s) => s.units);
   const equipmentId = useSimulatorStore((s) => s.equipmentId);
   const hygienicProfile = useSimulatorStore((s) => s.hygienicProfile);
-  const flowWrapperParams = useSimulatorStore((s) => s.flowWrapperParams);
-  const biodigesterParams = useSimulatorStore((s) => s.biodigesterParams);
-  const casePackerParams = useSimulatorStore((s) => s.casePackerParams);
+  const activeParams = useSimulatorStore((s) => s.equipmentParams[s.equipmentId]);
   const pinnedSnapshots = useSimulatorStore((s) => s.pinnedSnapshots);
   const pinCurrentSnapshot = useSimulatorStore((s) => s.pinCurrentSnapshot);
   const removePinnedSnapshot = useSimulatorStore((s) => s.removePinnedSnapshot);
@@ -33,15 +36,23 @@ export const CompareModal: React.FC<CompareModalProps> = ({ descriptor }) => {
 
   const ui = UI_STRINGS[lang];
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, setOpen]);
+
   const suggestedLabel = useMemo(() => {
-    if (equipmentId === 'flow-wrapper') {
-      return `HFFS · ${flowWrapperParams.speedPpm}ppm · ${flowWrapperParams.productLength}×${flowWrapperParams.productWidth}×${flowWrapperParams.productHeight}`;
-    }
-    if (equipmentId === 'case-packer') {
-      return `CP · ${casePackerParams.loadStyle === 'topLoad' ? 'Top' : 'Side'} · ${casePackerParams.colsC}×${casePackerParams.rowsR}×${casePackerParams.layersL}`;
-    }
-    return `AD · ${biodigesterParams.dailyFeedM3}m³/d · ${biodigesterParams.operatingTempC}°C`;
-  }, [equipmentId, flowWrapperParams, casePackerParams, biodigesterParams]);
+    const mod = getEquipmentModule(equipmentId) as EquipmentModuleDefinition<EquipmentId>;
+    return mod.formatSnapshotLabel(activeParams as EquipmentParamsMap[EquipmentId]);
+  }, [equipmentId, activeParams]);
 
   if (!open) return null;
 
@@ -50,20 +61,13 @@ export const CompareModal: React.FC<CompareModalProps> = ({ descriptor }) => {
     : pinnedSnapshots.filter((s) => s.equipmentId === equipmentId);
 
   const handlePin = () => {
-    const activeParams =
-      equipmentId === 'flow-wrapper'
-        ? { ...flowWrapperParams }
-        : equipmentId === 'biodigester'
-          ? { ...biodigesterParams }
-          : { ...casePackerParams };
-
     const snap: PinnedSnapshot = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       label: labelInput.trim() || suggestedLabel,
       equipmentId,
       hygienicProfile,
       createdAt: new Date().toISOString(),
-      params: activeParams as unknown as Record<string, unknown>,
+      params: { ...activeParams } as unknown as Record<string, unknown>,
       metrics: descriptor.metrics.map((m) => ({ ...m })),
       utilities: descriptor.utilities.map((u) => ({ ...u })),
       envelopeLabelMetric: formatEnvelopeM(
@@ -107,6 +111,9 @@ export const CompareModal: React.FC<CompareModalProps> = ({ descriptor }) => {
     >
       <div
         data-testid="compare-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={lang === 'zh' ? '方案快照对比' : 'Scenario Snapshot Compare'}
         className="flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
@@ -195,7 +202,14 @@ export const CompareModal: React.FC<CompareModalProps> = ({ descriptor }) => {
                     <th key={snap.id} className="min-w-[165px] px-3 py-2 text-left align-top">
                       <div className="font-extrabold text-slate-900">{snap.label}</div>
                       <div className="mt-0.5 text-[10px] font-medium text-slate-500">
-                        {snap.equipmentId} · {t(HYGIENIC_PROFILES[snap.hygienicProfile].shortLabel, lang)}
+                        {(() => {
+                          const snapMod = getEquipmentModule(snap.equipmentId);
+                          const snapCat = snapMod ? EQUIPMENT_CATEGORY_MAP[snapMod.categoryId] : null;
+                          const nameText = snapMod ? t(snapMod.shortName, lang) : snap.equipmentId;
+                          const catText = snapCat ? `${t(snapCat.shortName, lang)} · ` : '';
+                          return `${catText}${nameText}`;
+                        })()}{' '}
+                        · {t(HYGIENIC_PROFILES[snap.hygienicProfile].shortLabel, lang)}
                       </div>
                       <div className="mt-2 flex items-center gap-1">
                         <button

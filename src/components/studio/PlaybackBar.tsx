@@ -49,11 +49,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
   const toggleVendorRefsOpen = useSimulatorStore((s) => s.toggleVendorRefsOpen);
   const getActiveExplode = useSimulatorStore((s) => s.getActiveExplode);
   const setActiveExplode = useSimulatorStore((s) => s.setActiveExplode);
-  const activeExplode = useSimulatorStore((s) => {
-    if (s.equipmentId === 'flow-wrapper') return s.flowWrapperParams.explode;
-    if (s.equipmentId === 'biodigester') return s.biodigesterParams.explode;
-    return s.casePackerParams.explode;
-  });
+  const activeExplode = useSimulatorStore((s) => s.equipmentParams[s.equipmentId].explode);
 
   // Keyboard shortcuts: Space toggles Play/Pause, Escape closes OEM drawer first, then exits Presentation Mode
   useEffect(() => {

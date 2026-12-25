@@ -20,6 +20,8 @@ import type {
   AssumptionSummaryItem,
   BoundingEnvelope,
   ClearanceZone2D,
+  DxfFootprintShape,
+  EquipmentCategoryId,
   EquipmentId,
   EquipmentPort,
   FlowDirection,
@@ -34,6 +36,8 @@ import type {
 
 export interface ActiveEquipmentDescriptor {
   equipmentId: EquipmentId;
+  categoryId: EquipmentCategoryId;
+  dxfFootprint: DxfFootprintShape;
   hygienicProfile: HygienicProfile;
   code: string;
   title: string;

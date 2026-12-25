@@ -203,3 +203,182 @@ export function sampleArcPoints(
   }
   return out;
 }
+
+/**
+ * Guardrail #4: Solid thick-walled annular sector using LatheGeometry (phiStart, phiLength)
+ * PLUS exact solid radial cross-section Cap Meshes at both cut faces (zero ClippingPlane).
+ */
+export function buildSolidAnnularCutaway(
+  rIn: number,
+  rOut: number,
+  y0: number,
+  y1: number,
+  phiStart: number,
+  phiLength: number,
+  radialSegments = 52,
+): { bodyGeom: THREE.BufferGeometry; capGeom: THREE.BufferGeometry | null } {
+  const profile = [
+    new THREE.Vector2(rIn, y0),
+    new THREE.Vector2(rOut, y0),
+    new THREE.Vector2(rOut, y1),
+    new THREE.Vector2(rIn, y1),
+    new THREE.Vector2(rIn, y0),
+  ];
+
+  const bodyGeom = new THREE.LatheGeometry(profile, radialSegments, phiStart, phiLength);
+
+  if (phiLength >= Math.PI * 2 - 0.005) {
+    return { bodyGeom, capGeom: null };
+  }
+
+  const phiA = phiStart;
+  const phiB = phiStart + phiLength;
+
+  const pt = (r: number, y: number, phi: number): [number, number, number] => [
+    r * Math.sin(phi),
+    y,
+    r * Math.cos(phi),
+  ];
+
+  const a0 = pt(rIn, y0, phiA);
+  const a1 = pt(rOut, y0, phiA);
+  const a2 = pt(rOut, y1, phiA);
+  const a3 = pt(rIn, y1, phiA);
+
+  const b0 = pt(rIn, y0, phiB);
+  const b1 = pt(rOut, y0, phiB);
+  const b2 = pt(rOut, y1, phiB);
+  const b3 = pt(rIn, y1, phiB);
+
+  const positions = new Float32Array([
+    ...a0, ...a1, ...a2,
+    ...a0, ...a2, ...a3,
+    ...b0, ...b2, ...b1,
+    ...b0, ...b3, ...b2,
+  ]);
+
+  const capGeom = new THREE.BufferGeometry();
+  capGeom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  capGeom.computeVertexNormals();
+
+  return { bodyGeom, capGeom };
+}
+
+/**
+ * Guardrail #4: Solid thick-walled conical frustum cutaway (e.g. hopper / CIP cone bottom)
+ * using LatheGeometry (phiStart, phiLength) + exact radial cross-section Cap Meshes.
+ */
+export function buildConicalFrustumCutaway(
+  rBottomIn: number,
+  rBottomOut: number,
+  rTopIn: number,
+  rTopOut: number,
+  y0: number,
+  y1: number,
+  phiStart: number,
+  phiLength: number,
+  radialSegments = 48,
+): { bodyGeom: THREE.BufferGeometry; capGeom: THREE.BufferGeometry | null } {
+  const safeBottomIn = Math.max(0.002, rBottomIn);
+  const safeBottomOut = Math.max(safeBottomIn + 0.002, rBottomOut);
+  const safeTopIn = Math.max(0.002, rTopIn);
+  const safeTopOut = Math.max(safeTopIn + 0.002, rTopOut);
+
+  const profile = [
+    new THREE.Vector2(safeBottomIn, y0),
+    new THREE.Vector2(safeBottomOut, y0),
+    new THREE.Vector2(safeTopOut, y1),
+    new THREE.Vector2(safeTopIn, y1),
+    new THREE.Vector2(safeBottomIn, y0),
+  ];
+
+  const bodyGeom = new THREE.LatheGeometry(profile, radialSegments, phiStart, phiLength);
+
+  if (phiLength >= Math.PI * 2 - 0.005) {
+    return { bodyGeom, capGeom: null };
+  }
+
+  const phiA = phiStart;
+  const phiB = phiStart + phiLength;
+  const pt = (r: number, y: number, phi: number): [number, number, number] => [
+    r * Math.sin(phi),
+    y,
+    r * Math.cos(phi),
+  ];
+
+  const a0 = pt(safeBottomIn, y0, phiA);
+  const a1 = pt(safeBottomOut, y0, phiA);
+  const a2 = pt(safeTopOut, y1, phiA);
+  const a3 = pt(safeTopIn, y1, phiA);
+
+  const b0 = pt(safeBottomIn, y0, phiB);
+  const b1 = pt(safeBottomOut, y0, phiB);
+  const b2 = pt(safeTopOut, y1, phiB);
+  const b3 = pt(safeTopIn, y1, phiB);
+
+  const positions = new Float32Array([
+    ...a0, ...a1, ...a2,
+    ...a0, ...a2, ...a3,
+    ...b0, ...b2, ...b1,
+    ...b0, ...b3, ...b2,
+  ]);
+
+  const capGeom = new THREE.BufferGeometry();
+  capGeom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  capGeom.computeVertexNormals();
+
+  return { bodyGeom, capGeom };
+}
+
+/**
+ * Hemispherical membrane dome built with LatheGeometry so its (r*sin(phi), y, r*cos(phi))
+ * azimuth matches buildSolidAnnularCutaway with zero rotation offset and seats flush at y = 0.
+ */
+export function buildDomeLathe(
+  radius: number,
+  phiStart: number,
+  phiLength: number,
+  radialSegments = 48,
+  latSegments = 18,
+): THREE.LatheGeometry {
+  const pts: THREE.Vector2[] = [];
+  for (let i = 0; i <= latSegments; i++) {
+    const theta = (Math.PI * 0.5) * (1 - i / latSegments);
+    pts.push(
+      new THREE.Vector2(Math.max(0.002, radius * Math.sin(theta)), radius * Math.cos(theta)),
+    );
+  }
+  return new THREE.LatheGeometry(pts, radialSegments, phiStart, phiLength);
+}
+
+/**
+ * Helper to create a structural beam connecting two 3D points (no floating stubs!).
+ */
+export function buildStrutTransform(
+  a: [number, number, number],
+  b: [number, number, number],
+): { position: [number, number, number]; quaternion: THREE.Quaternion; length: number } {
+  const va = new THREE.Vector3(...a);
+  const vb = new THREE.Vector3(...b);
+  const mid = va.clone().add(vb).multiplyScalar(0.5);
+  const dir = vb.clone().sub(va);
+  const length = dir.length();
+  const q = new THREE.Quaternion().setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0),
+    dir.normalize(),
+  );
+  return { position: [mid.x, mid.y, mid.z], quaternion: q, length };
+}
+
+/**
+ * Builds a smooth tubular pipe geometry passing through 3D waypoints.
+ */
+export function buildCurvedPipeGeometry(
+  points: ReadonlyArray<readonly [number, number, number]>,
+  radius: number,
+  tubularSegments = 28,
+  radialSegments = 12,
+): THREE.TubeGeometry {
+  const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+  return new THREE.TubeGeometry(curve, tubularSegments, radius, radialSegments, false);
+}

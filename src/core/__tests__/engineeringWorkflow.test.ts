@@ -249,7 +249,7 @@ describe('Waves 1–3 Food Engineering Workflow Verification', () => {
 
   it('syncs Flow Wrapper params downstream to Case Packer and round-trips hygienicProfile in URL', () => {
     const store = useSimulatorStore.getState();
-    store.updateFlowWrapperParams({
+    store.updateEquipmentParams('flow-wrapper', {
       speedPpm: 165,
       productLength: 140,
       productWidth: 70,
@@ -263,12 +263,12 @@ describe('Waves 1–3 Food Engineering Workflow Verification', () => {
 
     const after = useSimulatorStore.getState();
     expect(after.equipmentId).toBe('case-packer');
-    expect(after.casePackerParams.infeedPacksPerMin).toBe(165);
-    expect(after.casePackerParams.packLength).toBe(170); // 140 + 2*15
-    expect(after.casePackerParams.packWidth).toBe(70);
-    expect(after.casePackerParams.packHeight).toBe(34);
-    expect(after.casePackerParams.flowDirection).toBe('R2L');
-    expect(after.casePackerParams.shiftHours).toBe(10);
+    expect(after.equipmentParams['case-packer'].infeedPacksPerMin).toBe(165);
+    expect(after.equipmentParams['case-packer'].packLength).toBe(170); // 140 + 2*15
+    expect(after.equipmentParams['case-packer'].packWidth).toBe(70);
+    expect(after.equipmentParams['case-packer'].packHeight).toBe(34);
+    expect(after.equipmentParams['case-packer'].flowDirection).toBe('R2L');
+    expect(after.equipmentParams['case-packer'].shiftHours).toBe(10);
     expect(after.lineSyncNotice).not.toBeNull();
 
     const query = serializeUrlSnapshot({

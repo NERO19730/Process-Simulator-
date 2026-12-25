@@ -45,3 +45,65 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* Native Popover API styling with CSS Anchor Positioning & fallback for EquipmentCatalogPopover */
+@layer components {
+  .equipment-catalog-trigger {
+    anchor-name: --eq-catalog-trigger;
+  }
+
+  [popover].equipment-catalog-popover {
+    padding: 0;
+    overflow: hidden;
+  }
+}
+
+[popover].equipment-catalog-popover:not(:popover-open):not(.catalog-popover-open) {
+  display: none;
+}
+
+[popover].equipment-catalog-popover:is(:popover-open, .catalog-popover-open) {
+  display: flex;
+}
+
+@supports (position-area: block-end) and (anchor-name: --a) {
+  [popover].equipment-catalog-popover {
+    position-anchor: --eq-catalog-trigger;
+    position-area: block-end center;
+    position-try-fallbacks: flip-inline, flip-block;
+    inset: auto;
+    margin: 8px 0 0 0;
+  }
+}
+
+@supports not ((position-area: block-end) and (anchor-name: --a)) {
+  [popover].equipment-catalog-popover {
+    position: fixed;
+    top: 52px;
+    left: 50%;
+    transform: translateX(-50%);
+    inset-inline-end: auto;
+    inset-block-end: auto;
+    margin: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports selector(:popover-open) {
+    [popover].equipment-catalog-popover {
+      opacity: 0;
+      translate: 0 -0.25rem;
+      transition: opacity 0.13s ease, translate 0.13s ease, display 0.13s allow-discrete,
+        overlay 0.13s allow-discrete;
+    }
+
+    [popover].equipment-catalog-popover:popover-open {
+      opacity: 1;
+      translate: 0 0;
+      @starting-style {
+        opacity: 0;
+        translate: 0 -0.25rem;
+      }
+    }
+  }
+}

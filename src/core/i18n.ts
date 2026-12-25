@@ -1,4 +1,4 @@
-import type { BilingualText, Language } from './types';
+import type { BilingualText, EquipmentArchetype, Language } from './types';
 
 export function t(text: BilingualText, lang: Language): string {
   return text[lang];
@@ -72,6 +72,15 @@ export interface StudioDictionary {
   vendorRefsVendorSite: string;
   vendorRefsDisclaimer: string;
   vendorRefsSectionTitle: string;
+  catalogButtonLabel: string;
+  catalogTitle: string;
+  catalogSubtitle: string;
+  catalogSearchPlaceholder: string;
+  catalogAllCategories: string;
+  catalogNoMatches: string;
+  catalogModelsCount: string;
+  catalogComingSoon: string;
+  archetypeLabels: Record<EquipmentArchetype, BilingualText>;
 }
 
 export const UI_STRINGS: Record<Language, StudioDictionary> = {
@@ -143,6 +152,20 @@ export const UI_STRINGS: Record<Language, StudioDictionary> = {
     vendorRefsVendorSite: 'OEM Solution Page',
     vendorRefsDisclaimer: 'Reference links only for process & mechanism benchmarking — not commercial endorsement.',
     vendorRefsSectionTitle: 'Real OEM References',
+    catalogButtonLabel: 'Switch equipment model',
+    catalogTitle: 'Equipment Catalog',
+    catalogSubtitle: 'Standalone 3D engineering simulators grouped by equipment type',
+    catalogSearchPlaceholder: 'Search by name, model code, or keyword...',
+    catalogAllCategories: 'All',
+    catalogNoMatches: 'No matching equipment models found.',
+    catalogModelsCount: 'models',
+    catalogComingSoon: 'Planned',
+    archetypeLabels: {
+      'continuous-line': { en: 'Continuous Line', zh: '连续流式' },
+      'cutaway-vessel': { en: 'Cutaway Vessel', zh: '实心剖视容器' },
+      'intermittent-cell': { en: 'Intermittent Cell', zh: '间歇多轴单元' },
+      hybrid: { en: 'Hybrid System', zh: '混合架构' },
+    },
   },
   zh: {
     appTitle: 'Process-Simulator',
@@ -212,5 +235,19 @@ export const UI_STRINGS: Record<Language, StudioDictionary> = {
     vendorRefsVendorSite: '供应商官网方案',
     vendorRefsDisclaimer: '仅供工艺原理与潜在商用方案参考，不构成特定品牌采购背书。',
     vendorRefsSectionTitle: '真实 OEM 方案参考',
+    catalogButtonLabel: '切换设备模型',
+    catalogTitle: '设备模型库',
+    catalogSubtitle: '按设备类型分类的独立 3D 工程仿真单机',
+    catalogSearchPlaceholder: '搜索中英文名称、型号或关键词…',
+    catalogAllCategories: '全部',
+    catalogNoMatches: '未找到匹配的设备模型。',
+    catalogModelsCount: '台模型',
+    catalogComingSoon: '待上线',
+    archetypeLabels: {
+      'continuous-line': { en: 'Continuous Line', zh: '连续流式' },
+      'cutaway-vessel': { en: 'Cutaway Vessel', zh: '实心剖视容器' },
+      'intermittent-cell': { en: 'Intermittent Cell', zh: '间歇多轴单元' },
+      hybrid: { en: 'Hybrid System', zh: '混合架构' },
+    },
   },
 };

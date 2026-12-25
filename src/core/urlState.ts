@@ -8,20 +8,13 @@ import type {
   ViewPresetId,
 } from './types';
 import {
-  DEFAULT_FLOW_WRAPPER_PARAMS,
-  sanitizeFlowWrapperParams,
-  type FlowWrapperParams,
-} from '../equipment/flow-wrapper/schema';
-import {
-  DEFAULT_BIODIGESTER_PARAMS,
-  sanitizeBiodigesterParams,
-  type BiodigesterParams,
-} from '../equipment/biodigester/schema';
-import {
-  DEFAULT_CASE_PACKER_PARAMS,
-  sanitizeCasePackerParams,
-  type CasePackerParams,
-} from '../equipment/case-packer/schema';
+  EQUIPMENT_CODECS,
+  isValidEquipmentId,
+  type EquipmentParamsMap,
+} from '../equipment/codecs';
+import type { FlowWrapperParams } from '../equipment/flow-wrapper/schema';
+import type { BiodigesterParams } from '../equipment/biodigester/schema';
+import type { CasePackerParams } from '../equipment/case-packer/schema';
 
 export interface UrlSnapshotState {
   equipmentId: EquipmentId;
@@ -31,16 +24,12 @@ export interface UrlSnapshotState {
   projection: CameraProjection;
   activeView: ViewPresetId;
   playbackSpeed: number;
+  equipmentParams?: Partial<EquipmentParamsMap>;
+  /** Backwards-compatible aliases populated for existing tests & callers */
   flowWrapperParams?: FlowWrapperParams;
   biodigesterParams?: BiodigesterParams;
   casePackerParams?: CasePackerParams;
 }
-
-const VALID_EQUIPMENT_IDS: readonly EquipmentId[] = [
-  'flow-wrapper',
-  'biodigester',
-  'case-packer',
-];
 
 const VALID_HYGIENIC_PROFILES: readonly HygienicProfile[] = [
   'dry-food',
@@ -88,8 +77,8 @@ export function parseUrlSnapshot(search: string): Partial<UrlSnapshotState> {
   const sp = new URLSearchParams(search.startsWith('?') ? search : `?${search}`);
   const result: Partial<UrlSnapshotState> = {};
 
-  const eq = sp.get('eq') as EquipmentId | null;
-  if (eq && VALID_EQUIPMENT_IDS.includes(eq)) {
+  const eq = sp.get('eq');
+  if (isValidEquipmentId(eq)) {
     result.equipmentId = eq;
   }
 
@@ -133,23 +122,21 @@ export function parseUrlSnapshot(search: string): Partial<UrlSnapshotState> {
     }
   }
 
-  const targetEq = result.equipmentId ?? 'flow-wrapper';
+  const targetEq: EquipmentId = result.equipmentId ?? 'flow-wrapper';
   if (Object.keys(rawEquipmentParams).length > 0) {
+    const codec = EQUIPMENT_CODECS[targetEq];
+    const sanitized = codec.sanitizeParams({
+      ...(codec.defaultParams as unknown as Record<string, unknown>),
+      ...rawEquipmentParams,
+    });
+    result.equipmentParams = { [targetEq]: sanitized } as Partial<EquipmentParamsMap>;
+
     if (targetEq === 'flow-wrapper') {
-      result.flowWrapperParams = sanitizeFlowWrapperParams({
-        ...DEFAULT_FLOW_WRAPPER_PARAMS,
-        ...rawEquipmentParams,
-      });
+      result.flowWrapperParams = sanitized as FlowWrapperParams;
     } else if (targetEq === 'biodigester') {
-      result.biodigesterParams = sanitizeBiodigesterParams({
-        ...DEFAULT_BIODIGESTER_PARAMS,
-        ...rawEquipmentParams,
-      });
+      result.biodigesterParams = sanitized as BiodigesterParams;
     } else if (targetEq === 'case-packer') {
-      result.casePackerParams = sanitizeCasePackerParams({
-        ...DEFAULT_CASE_PACKER_PARAMS,
-        ...rawEquipmentParams,
-      });
+      result.casePackerParams = sanitized as CasePackerParams;
     }
   }
 

@@ -143,3 +143,41 @@ describe('URL Parameter Snapshot Codec', () => {
     expect(parsed.flowWrapperParams?.explode).toBe(0);
   });
 });
+
+import {
+  buildConicalFrustumCutaway,
+  buildCurvedPipeGeometry,
+} from '../../primitives3d/cadGeometry';
+
+describe('Shared 3D CAD Geometry Builders', () => {
+  it('builds solid conical frustum cutaway with radial caps when open and no cap when closed', () => {
+    const open = buildConicalFrustumCutaway(0.2, 0.25, 0.7, 0.76, 0, 0.9, 0.6, Math.PI * 1.4, 24);
+    expect(open.bodyGeom.getAttribute('position').count).toBeGreaterThan(0);
+    expect(open.capGeom).not.toBeNull();
+    expect(open.capGeom?.getAttribute('position').count).toBe(12);
+    expect(open.capGeom?.getAttribute('normal')).toBeDefined();
+    open.bodyGeom.dispose();
+    open.capGeom?.dispose();
+
+    const closed = buildConicalFrustumCutaway(0.2, 0.25, 0.7, 0.76, 0, 0.9, 0, Math.PI * 2, 24);
+    expect(closed.bodyGeom.getAttribute('position').count).toBeGreaterThan(0);
+    expect(closed.capGeom).toBeNull();
+    closed.bodyGeom.dispose();
+  });
+
+  it('builds smooth curved pipe geometry with valid normals', () => {
+    const pipe = buildCurvedPipeGeometry(
+      [
+        [0, 0.9, 0],
+        [0.4, 0.9, -0.2],
+        [0.6, 1.3, -0.2],
+      ],
+      0.04,
+      16,
+      8,
+    );
+    expect(pipe.getAttribute('position').count).toBeGreaterThan(0);
+    expect(pipe.getAttribute('normal').count).toBeGreaterThan(0);
+    pipe.dispose();
+  });
+});

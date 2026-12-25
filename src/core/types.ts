@@ -5,6 +5,18 @@ export type FlowSign = 1 | -1;
 export type CameraProjection = 'perspective' | 'orthographic';
 
 export type EquipmentId = 'flow-wrapper' | 'biodigester' | 'case-packer';
+export type EquipmentCategoryId =
+  | 'primary-packaging'
+  | 'secondary-eol'
+  | 'inspection-labeling'
+  | 'process-thermal';
+export type EquipmentArchetype =
+  | 'continuous-line'
+  | 'cutaway-vessel'
+  | 'intermittent-cell'
+  | 'hybrid';
+export type HygienicEquipmentMode = 'packaging-line' | 'utility-vessel' | 'sanitary-process';
+export type DxfFootprintShape = 'rect' | 'circular-tank' | 'multi-tank-skid';
 export type HygienicProfile = 'dry-food' | 'wet-washdown' | 'pharma-gmp';
 
 export type FaceViewId = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
@@ -24,6 +36,35 @@ export type ViewPresetId = FaceViewId | CornerViewId;
 export interface BilingualText {
   en: string;
   zh: string;
+}
+
+export interface BaseEquipmentParams {
+  flowDirection: FlowDirection;
+  explode: number;
+}
+
+export interface EquipmentCategoryDefinition {
+  id: EquipmentCategoryId;
+  order: number;
+  name: BilingualText;
+  shortName: BilingualText;
+  description: BilingualText;
+  accentHex: string;
+  badgeBgClass: string;
+  badgeTextClass: string;
+  dotClass: string;
+}
+
+export interface ViewSliderDescriptor {
+  id: string;
+  testId: string;
+  label: BilingualText;
+  unit: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  onChange: (value: number) => void;
 }
 
 export interface EquipmentPort {

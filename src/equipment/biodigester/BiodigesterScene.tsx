@@ -17,7 +17,12 @@ import {
   AccessibilityZoneFloor3D,
   OperatorMannequin3D,
 } from '../../primitives3d/OperatorAccessibility3D';
-import { createHmiFaceplateTexture } from '../../primitives3d/cadGeometry';
+import {
+  buildDomeLathe,
+  buildSolidAnnularCutaway,
+  buildStrutTransform,
+  createHmiFaceplateTexture,
+} from '../../primitives3d/cadGeometry';
 import {
   getBiodigesterPorts,
   resolveBiodigesterGeometry,
@@ -34,106 +39,6 @@ const SPEC_MAP = Object.fromEntries(BIODIGESTER_SPECS.map((s) => [s.id, s]));
 const BUBBLE_COUNT = 84;
 const SLAB_HEIGHT_M = 0.26;
 const WALL_THICKNESS_M = 0.22;
-
-/**
- * Guardrail #4: Solid thick-walled annular sector using LatheGeometry (phiStart, phiLength)
- * PLUS exact solid radial cross-section Cap Meshes at both cut faces (zero ClippingPlane).
- */
-function buildSolidAnnularCutaway(
-  rIn: number,
-  rOut: number,
-  y0: number,
-  y1: number,
-  phiStart: number,
-  phiLength: number,
-  radialSegments = 52,
-): { bodyGeom: THREE.BufferGeometry; capGeom: THREE.BufferGeometry | null } {
-  const profile = [
-    new THREE.Vector2(rIn, y0),
-    new THREE.Vector2(rOut, y0),
-    new THREE.Vector2(rOut, y1),
-    new THREE.Vector2(rIn, y1),
-    new THREE.Vector2(rIn, y0),
-  ];
-
-  const bodyGeom = new THREE.LatheGeometry(profile, radialSegments, phiStart, phiLength);
-
-  if (phiLength >= Math.PI * 2 - 0.005) {
-    return { bodyGeom, capGeom: null };
-  }
-
-  const phiA = phiStart;
-  const phiB = phiStart + phiLength;
-
-  const pt = (r: number, y: number, phi: number): [number, number, number] => [
-    r * Math.sin(phi),
-    y,
-    r * Math.cos(phi),
-  ];
-
-  const a0 = pt(rIn, y0, phiA);
-  const a1 = pt(rOut, y0, phiA);
-  const a2 = pt(rOut, y1, phiA);
-  const a3 = pt(rIn, y1, phiA);
-
-  const b0 = pt(rIn, y0, phiB);
-  const b1 = pt(rOut, y0, phiB);
-  const b2 = pt(rOut, y1, phiB);
-  const b3 = pt(rIn, y1, phiB);
-
-  const positions = new Float32Array([
-    ...a0, ...a1, ...a2,
-    ...a0, ...a2, ...a3,
-    ...b0, ...b2, ...b1,
-    ...b0, ...b3, ...b2,
-  ]);
-
-  const capGeom = new THREE.BufferGeometry();
-  capGeom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  capGeom.computeVertexNormals();
-
-  return { bodyGeom, capGeom };
-}
-
-/**
- * Hemispherical membrane dome built with LatheGeometry so its (r*sin(phi), y, r*cos(phi))
- * azimuth matches buildSolidAnnularCutaway with zero rotation offset and seats flush at y = 0.
- */
-function buildDomeLathe(
-  radius: number,
-  phiStart: number,
-  phiLength: number,
-  radialSegments = 48,
-  latSegments = 18,
-): THREE.LatheGeometry {
-  const pts: THREE.Vector2[] = [];
-  for (let i = 0; i <= latSegments; i++) {
-    const theta = (Math.PI * 0.5) * (1 - i / latSegments);
-    pts.push(
-      new THREE.Vector2(Math.max(0.002, radius * Math.sin(theta)), radius * Math.cos(theta)),
-    );
-  }
-  return new THREE.LatheGeometry(pts, radialSegments, phiStart, phiLength);
-}
-
-/**
- * Helper to create a structural beam connecting two 3D points (no floating stubs!).
- */
-function buildStrutTransform(
-  a: [number, number, number],
-  b: [number, number, number],
-): { position: [number, number, number]; quaternion: THREE.Quaternion; length: number } {
-  const va = new THREE.Vector3(...a);
-  const vb = new THREE.Vector3(...b);
-  const mid = va.clone().add(vb).multiplyScalar(0.5);
-  const dir = vb.clone().sub(va);
-  const length = dir.length();
-  const q = new THREE.Quaternion().setFromUnitVectors(
-    new THREE.Vector3(0, 1, 0),
-    dir.normalize(),
-  );
-  return { position: [mid.x, mid.y, mid.z], quaternion: q, length };
-}
 
 interface BubbleSeed {
   rNorm: number;
