@@ -97,7 +97,10 @@ export function calculateBiodigesterMetrics(
     (dailyBiogasNm3d * ch4Frac * 9.97 * chpEff) / 24;
 
   // ROM Utilities, Civil Weights & Digestate Balance
-  const agitatorPowerKw = Number(((workingLiquidVolumeM3 * 6.5) / 1000).toFixed(1));
+  const isSubmersible = params.agitatorType === 'submersibleMast';
+  const isExternalHx = params.heatingType === 'externalExchanger';
+  const mixingPowerDensityWm3 = isSubmersible ? 7.2 : 6.5;
+  const agitatorPowerKw = Number(((workingLiquidVolumeM3 * mixingPowerDensityWm3) / 1000).toFixed(1));
   const surfaceAreaM2 =
     Math.PI * geom.effectiveDiameterM * geom.effectiveHeightM +
     2 * Math.PI * Math.pow(geom.effectiveDiameterM / 2, 2);
@@ -124,7 +127,14 @@ export function calculateBiodigesterMetrics(
       label: { en: 'Agitator Power (Est.)', zh: '搅拌驱动估算功率' },
       metricValue: formatElecKw(agitatorPowerKw, 'metric'),
       imperialValue: formatElecKw(agitatorPowerKw, 'imperial'),
-      basisNote: { en: '6.5 W/m³ specific mixing power', zh: '按 6.5 W/m³ 单位比功率估算' },
+      basisNote: {
+        en: isSubmersible
+          ? '7.2 W/m³ guide-mast submersible propeller'
+          : '6.5 W/m³ top-entry central hydrofoil',
+        zh: isSubmersible
+          ? '按 7.2 W/m³ 导杆潜水推进搅拌估算'
+          : '按 6.5 W/m³ 顶入式中心水翼桨叶估算',
+      },
     },
     {
       id: 'wet-weight',
@@ -143,6 +153,14 @@ export function calculateBiodigesterMetrics(
   ];
 
   const assumptions: AssumptionSummaryItem[] = [
+    {
+      label: { en: 'Agitation Architecture', zh: '搅拌结构形式' },
+      value: isSubmersible ? 'Guide-Mast Submersible' : 'Central Hydrofoil Paddle',
+    },
+    {
+      label: { en: 'Heating Loop', zh: '加热换热形式' },
+      value: isExternalHx ? 'External Tube-in-Tube Exchanger' : 'Internal Wall C-Coils',
+    },
     { label: { en: 'Specific Biogas Yield', zh: '比产气率' }, value: `${biogasYield.toFixed(2)} Nm³/kg VS` },
     { label: { en: 'Methane (CH₄) Fraction', zh: '甲烷含量' }, value: `${Math.round(ch4Frac * 100)}%` },
     { label: { en: 'CHP Electrical Efficiency', zh: 'CHP 发电效率' }, value: `${Math.round(chpEff * 100)}%` },
@@ -209,6 +227,36 @@ export function calculateBiodigesterMetrics(
       detail: {
         en: 'Operate cleanly in Mesophilic (35–40 °C) or Thermophilic (50–55 °C) band for stable methanogenic consortia.',
         zh: '建议稳定控制在经典中温区 (35–40 °C) 或高温区 (50–55 °C)，避开菌群交替活性低谷。',
+      },
+    });
+  }
+
+  if (!isSubmersible && geom.effectiveDiameterM > geom.effectiveHeightM * 1.45) {
+    warnings.push({
+      id: 'wide-tank-mixing',
+      severity: 'info',
+      title: {
+        en: 'Wide Tank Aspect (D > 1.45×H) — Submersible Mast Recommended',
+        zh: '罐体径深比偏大 (D > 1.45×H) — 建议切换导杆潜水搅拌',
+      },
+      detail: {
+        en: 'Central axial paddles lose wall velocity in wide, shallow tanks; guide-mast submersible mixers create stronger horizontal bulk swirl.',
+        zh: '大直径浅罐中顶入式中心桨叶近壁流速衰减快；可切换为导杆潜水推进搅拌形成水平环流以减少死区。',
+      },
+    });
+  }
+
+  if (!isExternalHx && params.volatileSolidsKgM3 > 85) {
+    warnings.push({
+      id: 'coil-fouling-high-vs',
+      severity: 'warning',
+      title: {
+        en: 'High Solids (VS > 85 kg/m³) — Internal Coil Fouling Risk',
+        zh: '高固含量提示 (VS > 85 kg/m³) — 内壁盘管结垢风险',
+      },
+      detail: {
+        en: 'Dense organic slurries bake onto hot internal wall loops; switch to External Tube-in-Tube Heat Exchanger for easier CIP/cleaning.',
+        zh: '高固含量浆料易在内盘管外壁结垢失热，建议切换为「外置套管换热器」便于在线冲洗与不停罐检修。',
       },
     });
   }

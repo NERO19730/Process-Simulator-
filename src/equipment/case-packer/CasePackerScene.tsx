@@ -52,6 +52,7 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
   const guardAlpha = params.guardOpacity / 100;
   const caseAlpha = params.caseOpacity / 100;
   const isSideLoad = params.loadStyle === 'sideLoad';
+  const isHotMelt = params.sealingType === 'hotMelt';
 
   const derived = useMemo(() => calculateCasePackerMetrics(params), [params]);
   const ports = useMemo(() => getCasePackerPorts(params), [params]);
@@ -90,10 +91,11 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
       return createHmiFaceplateTexture(title, 'SAFE STOP', '#F59E0B');
     }
     const modeTag = isSideLoad ? 'SIDE-LOAD' : 'TOP-LOAD';
-    const title = lang === 'zh' ? `ACP-TS-300 · ${modeTag}` : `ACP-TS-300 · ${modeTag}`;
+    const sealTag = isHotMelt ? 'GLUE' : 'TAPE';
+    const title = `ACP-TS-300 · ${modeTag} · ${sealTag}`;
     const readout = `${derived.effectiveCasesPerMin.toFixed(1)} CPM`;
     return createHmiFaceplateTexture(title, readout, '#F59E0B');
-  }, [lang, isSideLoad, derived.effectiveCasesPerMin, serviceAccessMode]);
+  }, [lang, isSideLoad, isHotMelt, derived.effectiveCasesPerMin, serviceAccessMode]);
 
   useEffect(() => {
     return () => {
@@ -151,6 +153,7 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
   const gantryRodRef = useRef<THREE.Mesh | null>(null);
   const sidePusherHeadRef = useRef<THREE.Group | null>(null);
   const erectorArmRef = useRef<THREE.Group | null>(null);
+  const kickerArmRef = useRef<THREE.Group | null>(null);
 
   const activeCartonGroupRef = useRef<THREE.Group | null>(null);
   const cartonLoadedPacksRef = useRef<THREE.Group | null>(null);
@@ -177,6 +180,15 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
 
     const funnelLenZ = Math.max(0.08, (zCaseLine - caseW * 0.5) - (zInfeed + arrayW * 0.5) + 0.04);
 
+    // Insulated heated hose from floor-mounted Nordson melter unit (u=1.18, z=-0.92) to applicator manifold
+    const hotMeltHoseCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(1.18 * flowSign, 0.745, -0.92),
+      new THREE.Vector3(1.18 * flowSign, CASE_PACKER_DECK_M + caseH + 0.34, -0.72),
+      new THREE.Vector3(0.92 * flowSign, CASE_PACKER_DECK_M + caseH + 0.28, -0.32 + zCaseLine * 0.5),
+      new THREE.Vector3(0.92 * flowSign, CASE_PACKER_DECK_M + caseH + 0.15, zCaseLine),
+    ]);
+    const hotMeltHose = new THREE.TubeGeometry(hotMeltHoseCurve, 28, 0.018, 10, false);
+
     return {
       // 1. Welded Portal Frame & External Rear Cabinet (z = -0.84, ZERO post clash!)
       portalPost: new THREE.BoxGeometry(0.085, 2.04, 0.085),
@@ -192,13 +204,14 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
       collationPlate: new THREE.BoxGeometry(arrayL + 0.12, 0.032, arrayW + 0.12),
       unitPack: new THREE.BoxGeometry(packL, packH, packW),
 
-      // 3. Blank Magazine & Articulated Vacuum Erector
+      // 3. Blank Magazine & Articulated Dual-Cup Vacuum Erector
       magazineRack: new THREE.BoxGeometry(caseL + 0.24, 0.045, 0.46),
       magazineLeg: new THREE.CylinderGeometry(0.026, 0.026, 1.02, 14),
       magazineCrossBar: new THREE.BoxGeometry(Math.max(0.32, caseL * 0.72), 0.036, 0.036),
       blankStack: new THREE.BoxGeometry(caseL + caseW * 0.85, 0.14, Math.max(0.26, caseH + 0.12)),
       erectorHub: new THREE.CylinderGeometry(0.032, 0.032, 0.2, 16),
       erectorArm: new THREE.BoxGeometry(0.036, 0.3, 0.036),
+      erectorTBar: new THREE.BoxGeometry(0.22, 0.03, 0.03),
 
       // RSC Panels
       cartonBottom: new THREE.BoxGeometry(caseL, wallT, caseW),
@@ -227,16 +240,33 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
       funnelTopBot: new THREE.BoxGeometry(caseL + 0.02, 0.01, funnelLenZ),
       funnelSide: new THREE.BoxGeometry(0.01, caseH + 0.01, funnelLenZ),
 
-      // 5. Taper Arch & Sealer
+      // 5. Taper Arch, Crossbridge, Side Traction Belts, Plow Bars, Kicker Arm & Tape/Hot-Melt Sealer
       taperArch: new THREE.BoxGeometry(0.38, caseH + 0.3, 0.065),
+      archCrossbridge: new THREE.BoxGeometry(0.38, 0.055, caseW + 0.24),
+      sideBeltBody: new THREE.BoxGeometry(0.56, 0.095, 0.036),
+      sideBeltRoller: new THREE.CylinderGeometry(0.026, 0.026, 0.098, 12),
+      plowGuideBar: new THREE.CylinderGeometry(0.011, 0.011, 0.36, 10),
+      plowBracket: new THREE.BoxGeometry(0.04, 0.028, 0.065),
+      kickerArmBar: new THREE.BoxGeometry(0.028, 0.18, 0.028),
+      kickerTipRoller: new THREE.BoxGeometry(0.024, 0.024, 0.11),
       tapeHead: new THREE.BoxGeometry(0.32, 0.14, 0.12),
       tapeRoll: new THREE.CylinderGeometry(0.075, 0.075, 0.048, 20),
+      glueManifold: new THREE.BoxGeometry(0.24, 0.09, 0.14),
+      glueRiser: new THREE.BoxGeometry(0.08, 0.11, 0.08),
+      glueNozzleTip: new THREE.CylinderGeometry(0.014, 0.008, 0.05, 10),
+      compHoldDownBar: new THREE.BoxGeometry(0.3, 0.036, Math.max(0.14, caseW * 0.72)),
+      compRiser: new THREE.BoxGeometry(0.055, 0.22, 0.055),
+      melterPlinth: new THREE.BoxGeometry(0.44, 0.1, 0.36),
+      melterCabinet: new THREE.BoxGeometry(0.4, 0.62, 0.32),
+      melterLid: new THREE.BoxGeometry(0.3, 0.05, 0.24),
+      hotMeltHose,
 
       // 6. Discharge Roller Conveyor
       dischargeFrame: new THREE.BoxGeometry(1.56, 0.072, Math.max(0.42, caseW + 0.16)),
       rollerTube: new THREE.CylinderGeometry(0.023, 0.023, Math.max(0.38, caseW + 0.12), 14),
       sealedCartonBox: new THREE.BoxGeometry(caseL, caseH, caseW),
       sealingTapeStrip: new THREE.BoxGeometry(caseL + 0.01, 0.006, 0.052),
+      glueSeamStrip: new THREE.BoxGeometry(caseL + 0.008, 0.005, 0.008),
 
       // 7. Framed Safety Doors (flush to outer portal face z = ±0.64)
       safetyPanelFront: new THREE.BoxGeometry(3.48, 1.06, 0.012),
@@ -254,7 +284,7 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
       sideMinorLen,
       sideMajorLen,
     };
-  }, [packL, packW, packH, arrayL, arrayW, arrayH, caseL, caseW, caseH, zInfeed, zCaseLine]);
+  }, [packL, packW, packH, arrayL, arrayW, arrayH, caseL, caseW, caseH, zInfeed, zCaseLine, flowSign]);
 
   useEffect(() => {
     return () => {
@@ -309,6 +339,13 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
     if (erectorArmRef.current) {
       const dir = isSideLoad ? -1 : 1;
       erectorArmRef.current.rotation.x = dir * (0.28 + Math.sin(frac * Math.PI * 2) * 0.35);
+    }
+
+    // 3b. Minor-flap kicker arm synchronized with minor-flap folding phase [0.62, 0.76]
+    if (kickerArmRef.current) {
+      const kickPulse =
+        frac >= 0.62 && frac <= 0.76 ? Math.sin(((frac - 0.62) / 0.14) * Math.PI) : 0;
+      kickerArmRef.current.rotation.z = kickPulse * 0.65 * flowSign;
     }
 
     const batch = movingPackBatchRef.current;
@@ -753,6 +790,17 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
             edgeThreshold={EDGE_THRESHOLD.CURVED}
           />
           <TechnicalMesh geometry={geoms.erectorArm} color={CAD_PALETTE.copperHeat} position={[0, 0.14, 0]} />
+          <TechnicalMesh geometry={geoms.erectorTBar} color={CAD_PALETTE.stainlessPolished} position={[0, 0.29, 0]} />
+          {[-0.08, 0.08].map((dx, i) => (
+            <TechnicalMesh
+              key={i}
+              geometry={geoms.suctionCup}
+              color={CAD_PALETTE.hmiSlate}
+              position={[dx, 0.29, isSideLoad ? 0.024 : -0.024]}
+              rotation={[isSideLoad ? Math.PI / 2 : -Math.PI / 2, 0, 0]}
+              edgeThreshold={EDGE_THRESHOLD.CURVED}
+            />
+          ))}
         </group>
 
         {/* Active RSC Carton */}
@@ -1060,37 +1108,181 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
         />
       </group>
 
-      {/* ⑤ Flap Tucker & OPP Tape Sealer Arch (strictly clear of carton width/height!) */}
+      {/* ⑤ Arch Crossbridge, Side Traction Belts, Plow Rails, Kicker Arm & Tape / Hot-Melt Sealer */}
       <group position={getOffset('flap-folder-sealer')}>
         {[-1, 1].map((side) => (
-          <TechnicalMesh
-            key={side}
-            geometry={geoms.taperArch}
-            color={CAD_PALETTE.stainlessPolished}
-            position={[0.98 * flowSign, CASE_PACKER_DECK_M + (caseH + 0.26) * 0.5, zCaseLine + side * (caseW * 0.5 + 0.09)]}
-            selected={selectedSpecId === 'flap-folder-sealer'}
-            onSelect={selectHandler('flap-folder-sealer')}
-          />
+          <group key={side}>
+            <TechnicalMesh
+              geometry={geoms.taperArch}
+              color={CAD_PALETTE.stainlessPolished}
+              position={[0.98 * flowSign, CASE_PACKER_DECK_M + (caseH + 0.26) * 0.5, zCaseLine + side * (caseW * 0.5 + 0.09)]}
+              selected={selectedSpecId === 'flap-folder-sealer'}
+              onSelect={selectHandler('flap-folder-sealer')}
+            />
+            {/* Twin Side-Drive Case Traction Belts + Mounting Bracket + End Rollers */}
+            <TechnicalMesh
+              geometry={geoms.sideBeltBody}
+              color={CAD_PALETTE.beltSlateBlue}
+              position={[
+                0.98 * flowSign,
+                CASE_PACKER_DECK_M + Math.min(0.14, caseH * 0.42),
+                zCaseLine + side * (caseW * 0.5 + 0.032),
+              ]}
+              selected={selectedSpecId === 'flap-folder-sealer'}
+              onSelect={selectHandler('flap-folder-sealer')}
+            />
+            <TechnicalMesh
+              geometry={geoms.plowBracket}
+              color={CAD_PALETTE.frameBaseDark}
+              position={[
+                0.98 * flowSign,
+                CASE_PACKER_DECK_M + Math.min(0.14, caseH * 0.42),
+                zCaseLine + side * (caseW * 0.5 + 0.062),
+              ]}
+            />
+            {[-0.28, 0.28].map((du, rIdx) => (
+              <TechnicalMesh
+                key={rIdx}
+                geometry={geoms.sideBeltRoller}
+                color={CAD_PALETTE.stainlessPolished}
+                position={[
+                  (0.98 + du) * flowSign,
+                  CASE_PACKER_DECK_M + Math.min(0.14, caseH * 0.42),
+                  zCaseLine + side * (caseW * 0.5 + 0.032),
+                ]}
+                edgeThreshold={EDGE_THRESHOLD.CURVED}
+              />
+            ))}
+            {/* Stainless Major-Flap Plow Guide Bar + Anchor Bracket to Pillar */}
+            <TechnicalMesh
+              geometry={geoms.plowGuideBar}
+              color={CAD_PALETTE.stainlessPolished}
+              position={[0.8 * flowSign, CASE_PACKER_DECK_M + caseH + 0.025, zCaseLine + side * (caseW * 0.5 + 0.045)]}
+              rotation={[0, 0, Math.PI / 2]}
+              edges={false}
+            />
+            <TechnicalMesh
+              geometry={geoms.plowBracket}
+              color={CAD_PALETTE.frameBaseDark}
+              position={[0.86 * flowSign, CASE_PACKER_DECK_M + caseH + 0.025, zCaseLine + side * (caseW * 0.5 + 0.065)]}
+            />
+          </group>
         ))}
+
+        {/* Rigid Top Arch Crossbridge Beam connecting both pillars */}
         <TechnicalMesh
-          geometry={geoms.tapeHead}
-          color={CAD_PALETTE.crimsonSeal}
-          position={[0.98 * flowSign, CASE_PACKER_DECK_M + caseH + 0.1, zCaseLine]}
+          geometry={geoms.archCrossbridge}
+          color={CAD_PALETTE.stainlessPolished}
+          position={[0.98 * flowSign, CASE_PACKER_DECK_M + caseH + 0.28, zCaseLine]}
           selected={selectedSpecId === 'flap-folder-sealer'}
           onSelect={selectHandler('flap-folder-sealer')}
         />
-        <TechnicalMesh
-          geometry={geoms.tapeRoll}
-          color={CAD_PALETTE.productBiscuit}
-          position={[0.98 * flowSign, CASE_PACKER_DECK_M + caseH + 0.23, zCaseLine]}
-          rotation={[Math.PI / 2, 0, 0]}
-          edgeThreshold={EDGE_THRESHOLD.CURVED}
-        />
+
+        {/* Animated Minor-Flap Kicker Arm anchored on upstream face of crossbridge */}
+        <group
+          ref={kickerArmRef}
+          position={[0.78 * flowSign, CASE_PACKER_DECK_M + caseH + 0.26, zCaseLine]}
+        >
+          <TechnicalMesh
+            geometry={geoms.kickerArmBar}
+            color={CAD_PALETTE.copperHeat}
+            position={[0, -0.09, 0]}
+          />
+          <TechnicalMesh
+            geometry={geoms.kickerTipRoller}
+            color={CAD_PALETTE.hmiSlate}
+            position={[0, -0.18, 0]}
+          />
+        </group>
+
+        {!isHotMelt ? (
+          <>
+            <TechnicalMesh
+              geometry={geoms.glueRiser}
+              color={CAD_PALETTE.frameBaseDark}
+              position={[0.98 * flowSign, CASE_PACKER_DECK_M + caseH + 0.21, zCaseLine]}
+            />
+            <TechnicalMesh
+              geometry={geoms.tapeHead}
+              color={CAD_PALETTE.crimsonSeal}
+              position={[0.98 * flowSign, CASE_PACKER_DECK_M + caseH + 0.12, zCaseLine]}
+              selected={selectedSpecId === 'flap-folder-sealer'}
+              onSelect={selectHandler('flap-folder-sealer')}
+            />
+            <TechnicalMesh
+              geometry={geoms.tapeRoll}
+              color={CAD_PALETTE.productBiscuit}
+              position={[0.98 * flowSign, CASE_PACKER_DECK_M + caseH + 0.23, zCaseLine + 0.085]}
+              rotation={[Math.PI / 2, 0, 0]}
+              edgeThreshold={EDGE_THRESHOLD.CURVED}
+            />
+          </>
+        ) : (
+          <>
+            {/* Heated Hot-Melt Applicator Manifold + Twin Brass Nozzles */}
+            <TechnicalMesh
+              geometry={geoms.glueRiser}
+              color={CAD_PALETTE.frameBaseDark}
+              position={[0.92 * flowSign, CASE_PACKER_DECK_M + caseH + 0.2, zCaseLine]}
+            />
+            <group position={[0.92 * flowSign, CASE_PACKER_DECK_M + caseH + 0.12, zCaseLine]}>
+              <TechnicalMesh
+                geometry={geoms.glueManifold}
+                color={CAD_PALETTE.crimsonSeal}
+                selected={selectedSpecId === 'flap-folder-sealer'}
+                onSelect={selectHandler('flap-folder-sealer')}
+              />
+              {[-0.036, 0.036].map((dz, nIdx) => (
+                <TechnicalMesh
+                  key={nIdx}
+                  geometry={geoms.glueNozzleTip}
+                  color={CAD_PALETTE.lugAmber}
+                  position={[0, -0.06, dz]}
+                  edgeThreshold={EDGE_THRESHOLD.CURVED}
+                />
+              ))}
+            </group>
+            {/* Top Flap Compression Hold-Down Bar */}
+            <TechnicalMesh
+              geometry={geoms.compRiser}
+              color={CAD_PALETTE.frameBaseDark}
+              position={[1.1 * flowSign, CASE_PACKER_DECK_M + caseH + 0.145, zCaseLine]}
+            />
+            <TechnicalMesh
+              geometry={geoms.compHoldDownBar}
+              color={CAD_PALETTE.copperHeat}
+              position={[1.1 * flowSign, CASE_PACKER_DECK_M + caseH + 0.035, zCaseLine]}
+              selected={selectedSpecId === 'flap-folder-sealer'}
+              onSelect={selectHandler('flap-folder-sealer')}
+            />
+            {/* Floor-Grounded Nordson-Style Hot-Melt Melter Unit + Heated Supply Hose */}
+            <group position={[1.18 * flowSign, 0, -0.92]}>
+              <TechnicalMesh
+                geometry={geoms.melterPlinth}
+                color={CAD_PALETTE.frameBaseDark}
+                position={[0, 0.05, 0]}
+              />
+              <TechnicalMesh
+                geometry={geoms.melterCabinet}
+                color={CAD_PALETTE.hmiSlate}
+                position={[0, 0.41, 0]}
+                selected={selectedSpecId === 'flap-folder-sealer'}
+                onSelect={selectHandler('flap-folder-sealer')}
+              />
+              <TechnicalMesh
+                geometry={geoms.melterLid}
+                color={CAD_PALETTE.lugAmber}
+                position={[0, 0.745, 0]}
+              />
+            </group>
+            <TechnicalMesh geometry={geoms.hotMeltHose} color={CAD_PALETTE.crimsonSeal} edges={false} />
+          </>
+        )}
 
         <SpecPin3D
           spec={SPEC_MAP['flap-folder-sealer']}
           lang={lang}
-          position={[0.98 * flowSign, CASE_PACKER_DECK_M + caseH + 0.36, zCaseLine + 0.1]}
+          position={[0.98 * flowSign, CASE_PACKER_DECK_M + caseH + 0.4, zCaseLine + 0.1]}
           selected={selectedSpecId === 'flap-folder-sealer'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
@@ -1161,12 +1353,21 @@ export const CasePackerScene: React.FC<CasePackerSceneProps> = ({ params }) => {
               renderOrder={RENDER_ORDER.PACKAGING_CARTON}
               onSelect={selectHandler('case-discharge')}
             />
-            <TechnicalMesh
-              geometry={geoms.sealingTapeStrip}
-              color={CAD_PALETTE.productBiscuit}
-              position={[0, caseH * 0.5 + 0.003, 0]}
-              edges={false}
-            />
+            {!isHotMelt ? (
+              <TechnicalMesh
+                geometry={geoms.sealingTapeStrip}
+                color={CAD_PALETTE.productBiscuit}
+                position={[0, caseH * 0.5 + 0.003, 0]}
+                edges={false}
+              />
+            ) : (
+              <TechnicalMesh
+                geometry={geoms.glueSeamStrip}
+                color="#92400E"
+                position={[0, caseH * 0.5 + 0.0025, 0]}
+                edges={false}
+              />
+            )}
           </group>
         ))}
 

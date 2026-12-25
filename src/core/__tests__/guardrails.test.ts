@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { FLOW_WRAPPER_SPECS } from '../../equipment/flow-wrapper/specs';
 import { FLOW_WRAPPER_VENDOR_REFERENCES } from '../../equipment/flow-wrapper/references';
 import { BIODIGESTER_SPECS } from '../../equipment/biodigester/specs';
+import { BIODIGESTER_VENDOR_REFERENCES } from '../../equipment/biodigester/references';
 import { CASE_PACKER_SPECS } from '../../equipment/case-packer/specs';
+import { CASE_PACKER_VENDOR_REFERENCES } from '../../equipment/case-packer/references';
 import { sanitizeFlowWrapperParams } from '../../equipment/flow-wrapper/schema';
 import { calculateFlowWrapperMetrics } from '../../equipment/flow-wrapper/formulas';
 import { sanitizeBiodigesterParams } from '../../equipment/biodigester/schema';
@@ -166,6 +168,8 @@ describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Au
       playbackSpeed: 1,
       activeParams: {
         flowDirection: 'R2L',
+        agitatorType: 'submersibleMast',
+        heatingType: 'externalExchanger',
         solverMode: 'byHRT',
         dailyFeedM3: 28,
         targetHrtDays: 16,
@@ -174,6 +178,8 @@ describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Au
     });
     const parsedBio = parseUrlSnapshot(bioUrl);
     expect(parsedBio.equipmentId).toBe('biodigester');
+    expect(parsedBio.biodigesterParams?.agitatorType).toBe('submersibleMast');
+    expect(parsedBio.biodigesterParams?.heatingType).toBe('externalExchanger');
     expect(parsedBio.biodigesterParams?.solverMode).toBe('byHRT');
     expect(parsedBio.biodigesterParams?.cutawayAngleDeg).toBe(180);
 
@@ -187,6 +193,7 @@ describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Au
       activeParams: {
         flowDirection: 'R2L',
         loadStyle: 'sideLoad',
+        sealingType: 'hotMelt',
         colsC: 4,
         rowsR: 2,
         layersL: 3,
@@ -195,6 +202,7 @@ describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Au
     const parsedCp = parseUrlSnapshot(cpUrl);
     expect(parsedCp.equipmentId).toBe('case-packer');
     expect(parsedCp.casePackerParams?.loadStyle).toBe('sideLoad');
+    expect(parsedCp.casePackerParams?.sealingType).toBe('hotMelt');
     expect(parsedCp.casePackerParams?.colsC).toBe(4);
     expect(parsedCp.casePackerParams?.layersL).toBe(3);
 
@@ -217,19 +225,27 @@ describe('Process-Simulator v3.0 — 12 Non-Negotiable Engineering Guardrails Au
     expect(parsedFw.flowWrapperParams?.sealingHeadType).toBe('boxMotion');
   });
 
-  it('enforces link-only real-OEM references (2-3 curated links, zero iframes/embeds/remote thumbnails)', () => {
-    expect(FLOW_WRAPPER_VENDOR_REFERENCES.length).toBeGreaterThanOrEqual(2);
-    expect(FLOW_WRAPPER_VENDOR_REFERENCES.length).toBeLessThanOrEqual(3);
+  it('enforces link-only real-OEM references across all 3 slices (2-3 curated links each, zero iframes/embeds/remote thumbnails)', () => {
+    const allRefSets = [
+      { id: 'flow-wrapper', refs: FLOW_WRAPPER_VENDOR_REFERENCES },
+      { id: 'biodigester', refs: BIODIGESTER_VENDOR_REFERENCES },
+      { id: 'case-packer', refs: CASE_PACKER_VENDOR_REFERENCES },
+    ];
 
-    for (const ref of FLOW_WRAPPER_VENDOR_REFERENCES) {
-      expect(ref.videoUrl).toMatch(/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{6,}$/);
-      expect(ref.vendorWebsiteUrl).toMatch(/^https:\/\//);
-      expect(ref.solutionAngle.en.trim().length).toBeGreaterThan(0);
-      expect(ref.solutionAngle.zh.trim().length).toBeGreaterThan(0);
-      expect(ref.workflowAlignment.en.trim().length).toBeGreaterThan(0);
-      expect(ref.workflowAlignment.zh.trim().length).toBeGreaterThan(0);
-      expect(ref.videoTitle.en.trim().length).toBeGreaterThan(0);
-      expect(ref.videoTitle.zh.trim().length).toBeGreaterThan(0);
+    for (const set of allRefSets) {
+      expect(set.refs.length, `${set.id} ref count`).toBeGreaterThanOrEqual(2);
+      expect(set.refs.length, `${set.id} ref count`).toBeLessThanOrEqual(3);
+
+      for (const ref of set.refs) {
+        expect(ref.videoUrl).toMatch(/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{6,}$/);
+        expect(ref.vendorWebsiteUrl).toMatch(/^https:\/\//);
+        expect(ref.solutionAngle.en.trim().length).toBeGreaterThan(0);
+        expect(ref.solutionAngle.zh.trim().length).toBeGreaterThan(0);
+        expect(ref.workflowAlignment.en.trim().length).toBeGreaterThan(0);
+        expect(ref.workflowAlignment.zh.trim().length).toBeGreaterThan(0);
+        expect(ref.videoTitle.en.trim().length).toBeGreaterThan(0);
+        expect(ref.videoTitle.zh.trim().length).toBeGreaterThan(0);
+      }
     }
 
     for (const file of sourceFiles) {

@@ -10,6 +10,8 @@ import {
 
 export const BiodigesterParamsSchema = z.object({
   flowDirection: z.enum(['L2R', 'R2L']).default('L2R'),
+  agitatorType: z.enum(['centralPaddle', 'submersibleMast']).default('centralPaddle'),
+  heatingType: z.enum(['internalCoil', 'externalExchanger']).default('internalCoil'),
   solverMode: z.enum(['byVolume', 'byHRT']).default('byVolume'),
   dailyFeedM3: z.coerce.number().min(2).max(80).default(10),
   tankDiameter: z.coerce.number().min(3.2).max(15.0).default(7.2),
@@ -32,6 +34,8 @@ export type BiodigesterParams = z.infer<typeof BiodigesterParamsSchema>;
 
 export const DEFAULT_BIODIGESTER_PARAMS: BiodigesterParams = {
   flowDirection: 'L2R',
+  agitatorType: 'centralPaddle',
+  heatingType: 'internalCoil',
   solverMode: 'byVolume',
   dailyFeedM3: 10,
   tankDiameter: 7.2,
@@ -61,6 +65,8 @@ export function sanitizeBiodigesterParams(
 ): BiodigesterParams {
   const preClamped = {
     flowDirection: raw.flowDirection === 'R2L' ? 'R2L' : 'L2R',
+    agitatorType: raw.agitatorType === 'submersibleMast' ? 'submersibleMast' : 'centralPaddle',
+    heatingType: raw.heatingType === 'externalExchanger' ? 'externalExchanger' : 'internalCoil',
     solverMode: raw.solverMode === 'byHRT' ? 'byHRT' : 'byVolume',
     dailyFeedM3: clampNum(raw.dailyFeedM3, 2, 80, DEFAULT_BIODIGESTER_PARAMS.dailyFeedM3),
     tankDiameter: Number(
@@ -314,6 +320,8 @@ export const BIODIGESTER_PRESETS: readonly EquipmentPreset<BiodigesterParams>[] 
     },
     profile: 'dry-food',
     params: {
+      agitatorType: 'centralPaddle',
+      heatingType: 'internalCoil',
       solverMode: 'byVolume',
       dailyFeedM3: 10,
       tankDiameter: 7.2,
@@ -335,10 +343,12 @@ export const BIODIGESTER_PRESETS: readonly EquipmentPreset<BiodigesterParams>[] 
       zh: '高温快速消化反向选型 (53 °C · 15d HRT)',
     },
     description: {
-      en: 'Reverse-solves tank geometry for 28 m³/d @ 15-day target HRT',
-      zh: '按 28 m³/d 日处理量与 15 天目标 HRT 自动反推所需罐体容积与尺寸',
+      en: 'Reverse-solves tank geometry for 28 m³/d @ 15-day target HRT with submersible mast & external HX',
+      zh: '按 28 m³/d 日处理量与 15 天目标 HRT 自动反推罐体，配导杆潜水搅拌与罐外换热器',
     },
     params: {
+      agitatorType: 'submersibleMast',
+      heatingType: 'externalExchanger',
       solverMode: 'byHRT',
       dailyFeedM3: 28,
       targetHrtDays: 15,
@@ -363,6 +373,8 @@ export const BIODIGESTER_PRESETS: readonly EquipmentPreset<BiodigesterParams>[] 
       zh: '180° 实心壁厚封板半剖，清晰展示 4 层介质、盘管与沼气泡流场',
     },
     params: {
+      agitatorType: 'centralPaddle',
+      heatingType: 'internalCoil',
       solverMode: 'byVolume',
       dailyFeedM3: 6,
       tankDiameter: 6.0,

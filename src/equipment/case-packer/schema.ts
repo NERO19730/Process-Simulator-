@@ -13,6 +13,7 @@ export const CASE_PACKER_DECK_M = 0.9;
 export const CasePackerParamsSchema = z.object({
   flowDirection: z.enum(['L2R', 'R2L']).default('L2R'),
   loadStyle: z.enum(['topLoad', 'sideLoad']).default('topLoad'),
+  sealingType: z.enum(['tape', 'hotMelt']).default('tape'),
   solverMode: z.enum(['byPackInfeed', 'byCaseRate']).default('byPackInfeed'),
   infeedPacksPerMin: z.coerce.number().min(20).max(360).default(120),
   targetCasesPerMin: z.coerce.number().min(2).max(30).default(10),
@@ -36,6 +37,7 @@ export type CasePackerParams = z.infer<typeof CasePackerParamsSchema>;
 export const DEFAULT_CASE_PACKER_PARAMS: CasePackerParams = {
   flowDirection: 'L2R',
   loadStyle: 'topLoad',
+  sealingType: 'tape',
   solverMode: 'byPackInfeed',
   infeedPacksPerMin: 120,
   targetCasesPerMin: 10,
@@ -66,6 +68,7 @@ export function sanitizeCasePackerParams(
   const preClamped = {
     flowDirection: raw.flowDirection === 'R2L' ? 'R2L' : 'L2R',
     loadStyle: raw.loadStyle === 'sideLoad' ? 'sideLoad' : 'topLoad',
+    sealingType: raw.sealingType === 'hotMelt' ? 'hotMelt' : 'tape',
     solverMode: raw.solverMode === 'byCaseRate' ? 'byCaseRate' : 'byPackInfeed',
     infeedPacksPerMin: clampNum(
       raw.infeedPacksPerMin,
@@ -244,6 +247,7 @@ export const CASE_PACKER_PRESETS: readonly EquipmentPreset<CasePackerParams>[] =
     profile: 'dry-food',
     params: {
       loadStyle: 'topLoad',
+      sealingType: 'tape',
       solverMode: 'byPackInfeed',
       infeedPacksPerMin: 180,
       packLength: 145,
@@ -266,12 +270,13 @@ export const CASE_PACKER_PRESETS: readonly EquipmentPreset<CasePackerParams>[] =
       zh: '湿冷区速冻食品顶装模式 (2×2×3 · 12 袋/箱)',
     },
     description: {
-      en: 'IP66 washdown gantry packer for chilled/frozen pouches, 12 pouches/case @ 10 cpm',
-      zh: '适用于冷链/速冻湿区，IP66 不锈钢机架，120 包/分 → 10 箱/分',
+      en: 'IP66 washdown gantry packer with hot-melt glue for chilled/frozen pouches, 12 pouches/case @ 10 cpm',
+      zh: '适用于冷链/速冻湿区，IP66 不锈钢机架与热熔胶防潮封箱，120 包/分 → 10 箱/分',
     },
     profile: 'wet-washdown',
     params: {
       loadStyle: 'topLoad',
+      sealingType: 'hotMelt',
       solverMode: 'byPackInfeed',
       infeedPacksPerMin: 120,
       packLength: 160,
@@ -294,12 +299,13 @@ export const CASE_PACKER_PRESETS: readonly EquipmentPreset<CasePackerParams>[] =
       zh: '制药小盒卧式侧推装箱 (4×2×3 · 24 盒/箱)',
     },
     description: {
-      en: 'Gentle servo side-pusher funnel loading 24 cartons/case @ 6 cases/min',
-      zh: '水平伺服推板经不锈钢导流喇叭口柔和侧推 24 盒入箱，防跌落损伤',
+      en: 'Gentle servo side-pusher funnel with hot-melt glue closure loading 24 cartons/case @ 6 cases/min',
+      zh: '水平伺服推板经不锈钢导流喇叭口柔和侧推 24 盒入箱，配热熔胶封合防跌落损伤',
     },
     profile: 'pharma-gmp',
     params: {
       loadStyle: 'sideLoad',
+      sealingType: 'hotMelt',
       solverMode: 'byPackInfeed',
       infeedPacksPerMin: 144,
       packLength: 115,
@@ -328,6 +334,7 @@ export const CASE_PACKER_PRESETS: readonly EquipmentPreset<CasePackerParams>[] =
     profile: 'dry-food',
     params: {
       loadStyle: 'topLoad',
+      sealingType: 'tape',
       solverMode: 'byCaseRate',
       targetCasesPerMin: 6,
       packLength: 160,

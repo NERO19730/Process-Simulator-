@@ -98,27 +98,27 @@ export const BIODIGESTER_SPECS: readonly SubassemblySpec[] = [
     index: 4,
     code: 'AD-04',
     name: {
-      en: 'Top-Entry Dual-Stage Hydrofoil Paddle Agitator',
-      zh: '顶入式双层宽叶低剪切水翼搅拌器',
+      en: 'Configurable Agitator (Central Paddle / Guide-Mast Submersible)',
+      zh: '可切换搅拌机构（中心水翼桨叶 / 导杆潜水推进）',
     },
     colorHex: CAD_PALETTE.copperHeat,
     materialSpec: {
-      en: 'AISI 316L Hollow Shaft + Dual-Stage Pitched Hydrofoil Blades + Hydraulic Water-Trap Seal',
-      zh: 'AISI 316L 厚壁空心主轴 + 双层大倾角推进/破渣桨叶 + 液封水封防漏气轴承座',
+      en: 'AISI 316L Top-Entry Hollow Shaft + Hydrofoil Blades OR Guide-Mast Submersible Propeller w/ External Winch',
+      zh: 'AISI 316L 顶入式双层宽叶水翼桨叶 或 带外部绞车导杆潜水推进搅拌机（免排罐检修）',
     },
     functionSummary: {
-      en: 'Maintains thermal & substrate homogeneity and sweeps surface scum downward without shearing syntrophic methanogenic granules.',
-      zh: '低速高扭矩柔和循环全罐泥水并打散表层浮渣，避免高剪切破坏产甲烷共养菌团。',
+      en: 'Maintains thermal & substrate homogeneity: switch between vertical central paddle circulation and guide-mast horizontal swirl for wider or variable-level tanks.',
+      zh: '支持顶置中心垂直循环（中小型高深罐）与导杆潜水水平环流（大直径/变液位罐）双架构切换，高效防沉防结壳。',
     },
     keySpecs: [
       {
         label: { en: 'Mixing Power Density', zh: '单位容积搅拌比功率' },
-        value: { en: '5–8 W/m³ VFD intermittent/continuous', zh: '5–8 W/m³ 变频连续/间歇可调运行' },
+        value: { en: '6.5 W/m³ (Central) / 7.2 W/m³ (Submersible)', zh: '6.5 W/m³（中心桨）/ 7.2 W/m³（导杆潜水）' },
       },
     ],
     commonPitfall: {
-      en: 'Submersible motor mixers require lowering liquid level or crane wet-winch extraction for seal maintenance; top-entry drives keep gearbox & motor outside the gas zone.',
-      zh: '潜水搅拌机检修机封时往往需降液位或复杂湿式起吊；中小型罐优选顶置/侧置外置减速机结构。',
+      en: 'Wide tanks (D > 1.45×H) leave dead zones near the perimeter under a central paddle alone — switch to guide-mast submersible mixers with external winch retrieval.',
+      zh: '大直径浅罐 (D > 1.45×H) 仅靠中心桨叶易出现边壁死区；建议切换为带外部升降导杆的潜水推进搅拌。',
     },
     getExplodeOffset: () => [0, 1.05, 0],
   },
@@ -127,17 +127,17 @@ export const BIODIGESTER_SPECS: readonly SubassemblySpec[] = [
     index: 5,
     code: 'AD-05',
     name: {
-      en: 'Internal Perimeter Hot-Water Heating Coil',
-      zh: '内壁环向热水伴热盘管换热器',
+      en: 'Heating Loop (Internal Wall C-Coils / External Tube-in-Tube HX)',
+      zh: '伴热换热系统（内壁盘管 / 罐外套管换热器）',
     },
     colorHex: CAD_PALETTE.crimsonSeal,
     materialSpec: {
-      en: 'DN65 AISI 316L Helical Pipe Loops Mounted on Stand-Off Brackets (CHP Jacket Water 55/45 °C)',
-      zh: 'DN65 AISI 316L 离壁支撑螺旋换热盘管（利用热电联产余热 55/45 °C 低温差循环）',
+      en: 'DN65 AISI 316L Internal Perimeter Loops OR 3-Pass External Jacketed Sludge Heat Exchanger (CHP 55/45 °C)',
+      zh: 'DN65 AISI 316L 内壁环向盘管 或 三程罐外套管式污泥换热器撬块（CHP 余热 55/45 °C）',
     },
     functionSummary: {
-      en: 'Transfers CHP waste heat gently into the agitated slurry ring to maintain ±0.5 °C mesophilic or thermophilic stability.',
-      zh: '均匀利用沼气发电机缸套水余热维持全罐 ±0.5 °C 恒温消化，低温差防管壁污泥结焦。',
+      en: 'Transfers CHP waste heat gently into the slurry to maintain ±0.5 °C mesophilic or thermophilic stability with selectable internal coil or external CIP-ready exchanger.',
+      zh: '利用热电联产余热维持 ±0.5 °C 恒温消化，支持内盘管低阻力伴热与外置套管不停罐检修双模式切换。',
     },
     keySpecs: [
       {
@@ -146,8 +146,8 @@ export const BIODIGESTER_SPECS: readonly SubassemblySpec[] = [
       },
     ],
     commonPitfall: {
-      en: 'High-solids (>10% TS) slurries foul internal coils — switch to external tube-in-tube sludge heat exchanger above 10% TS.',
-      zh: '进料含固率 TS > 10% 时内盘管易挂泥降低传热系数，高固工况应改用罐外套管式污泥换热器。',
+      en: 'High-solids (>85 kg VS/m³ or >10% TS) slurries foul internal coils — switch to external tube-in-tube sludge heat exchanger for easy cleaning.',
+      zh: '高固含量浆料 (VS > 85 kg/m³ 或 TS > 10%) 极易在内盘管外壁结垢，应切换为罐外套管式污泥换热器。',
     },
     getExplodeOffset: () => [0, 0.55, 0],
   },
@@ -156,17 +156,17 @@ export const BIODIGESTER_SPECS: readonly SubassemblySpec[] = [
     index: 6,
     code: 'AD-06',
     name: {
-      en: 'Progressive Cavity Feed Pump & Submerged Inlet Pipe',
-      zh: '螺杆进料泵组与液封潜没进料管',
+      en: 'Progressive Cavity Feed Pump, Submerged Inlet & Local PLC Panel',
+      zh: '螺杆进料泵组、液封进料管与现场 PLC/沼气分析柜',
     },
     colorHex: CAD_PALETTE.beltFoodBlue,
     materialSpec: {
-      en: 'Cast Iron / 316L Rotor-Stator PC Pump + Pneumatic Knife Gate Valve + Stone Trap',
-      zh: '316L 转子单螺杆容积泵 + 重物除石器 + 气动刀闸阀与液下斜切进料管',
+      en: 'Cast Iron / 316L Rotor-Stator PC Pump + Stone Trap + Local SCADA / CH₄ Gas Analyzer HMI Pedestal',
+      zh: '316L 转子单螺杆容积泵 + 除石器 + 现场防爆 PLC 触控终端（实时显示产气量与甲烷占比）',
     },
     functionSummary: {
-      en: 'Meters raw organic slurry below liquid level on the upstream side (-flowSign) to prevent air ingress and short-circuiting.',
-      zh: '按配比流量将均质有机浆料注入液面以下主循环区，天然液封杜绝氧气窜入气相空间。',
+      en: 'Meters raw organic slurry below liquid level on the upstream side to prevent air ingress and short-circuiting, with operator gas monitoring at grade.',
+      zh: '按配比流量将均质有机浆料注入液面以下天然液封杜绝氧气窜入，并在检修区配套现场 HMI 监测甲烷与日产气量。',
     },
     keySpecs: [
       {
@@ -194,7 +194,7 @@ export const BIODIGESTER_SPECS: readonly SubassemblySpec[] = [
       zh: 'AISI 316L 防破封虹吸溢流立管 + 沼气气水分离罐与阻火器安全撬块',
     },
     functionSummary: {
-      en: 'Maintains constant liquid level via hydraulic seal leg while drying raw biogas Exiting on the downstream side (+flowSign).',
+      en: 'Maintains constant liquid level via hydraulic seal leg while drying raw biogas exiting on the downstream side.',
       zh: '通过水封压差自动恒定罐内工作液位排出熟化沼液，并对顶出湿沼气进行冷凝除水与阻火保护。',
     },
     keySpecs: [
@@ -214,16 +214,16 @@ export const BIODIGESTER_SPECS: readonly SubassemblySpec[] = [
     index: 8,
     code: 'AD-08',
     name: {
-      en: 'Double-Membrane Biogas Holder Dome & PRV Relief',
-      zh: '双膜柔性储气穹顶与正负压安全呼吸阀',
+      en: 'Double-Membrane Gas Dome, Support Air Blower & PRV Relief',
+      zh: '双膜柔性储气穹顶、稳压鼓风机与正负压安全阀',
     },
     colorHex: CAD_PALETTE.guardPolycarb,
     materialSpec: {
-      en: 'UV/CH₄-Resistant PVDF-Coated Polyester Outer Weather Membrane + Inner Flexible Gas Cushion + ATEX PRV',
-      zh: 'PVDF 双面涂覆高强聚酯外抗风膜 + 内置柔性沼气储气内膜 + ATEX 正负压机械呼吸安全阀',
+      en: 'PVDF-Coated Polyester Outer Membrane + Inner Gas Cushion + Curb-Mounted Support Air Blower & ATEX PRV',
+      zh: 'PVDF 涂覆外抗风膜 + 柔性储气内膜 + 罐顶夹层恒压鼓风机与 ATEX 正负压机械呼吸阀',
     },
     functionSummary: {
-      en: 'Buffers hourly biogas production fluctuations for steady CHP engine feed while resisting wind/snow loads via constant air-blower pressurization.',
+      en: 'Buffers hourly biogas fluctuations for steady CHP feed while constant air-blower pressurization supports the outer dome against wind and snow loads.',
       zh: '夹层恒压风机支撑外膜抗风雪，内膜随产气量自由升降缓冲储气，超压/抽负压时机械安全阀瞬时保护。',
     },
     keySpecs: [

@@ -69,17 +69,17 @@ export const CASE_PACKER_SPECS: readonly SubassemblySpec[] = [
     index: 3,
     code: 'CP-03',
     name: {
-      en: 'Inclined RSC Carton Magazine & Rotary Vacuum Erector',
-      zh: '倾斜式瓦楞纸板库与旋转真空吸盘开箱臂',
+      en: 'Inclined RSC Carton Magazine & Dual-Cup Vacuum Erector',
+      zh: '倾斜式瓦楞纸板库与双吸盘旋转开箱臂',
     },
     colorHex: CAD_PALETTE.cartonKraft,
     materialSpec: {
-      en: 'Powered Belt Blank Feeder + Dual-Cup Venturi Vacuum Opener (Positive Opposing Suction)',
-      zh: '动力托带式纸坯料库 + 对吸式双面真空破拱开箱机构（兼容再生高翘曲瓦楞板）',
+      en: 'Powered Belt Blank Feeder + T-Bar Dual-Cup Venturi Vacuum Opener (Positive Opposing Suction)',
+      zh: '动力托带式纸坯料库 + T 型双吸盘真空破拱开箱臂（兼容再生高翘曲瓦楞板）',
     },
     functionSummary: {
-      en: 'Picks flat die-cut RSC blanks, squares the four walls via opposing suction cups, and tucks bottom flaps ready for top or side loading.',
-      zh: '从料库逐张吸取扁平 RSC 纸箱坯，对角强制拉方成型并预折封底（或侧卧定位待推料）。',
+      en: 'Picks flat die-cut RSC blanks with a dual-cup vacuum arm, squares the four walls positively, and tucks bottom flaps ready for top or side loading.',
+      zh: '双吸盘开箱臂从倾斜料库逐张吸取扁平 RSC 纸箱坯，强制拉方成型并预折封底（或侧卧定位待推料）。',
     },
     keySpecs: [
       {
@@ -127,27 +127,27 @@ export const CASE_PACKER_SPECS: readonly SubassemblySpec[] = [
     index: 5,
     code: 'CP-05',
     name: {
-      en: 'Rotary Minor-Flap Tucker, Plow Rails & Tape/Glue Sealer',
-      zh: '旋转短翼折盖钩、长翼导杆与胶带/热熔胶封箱器',
+      en: 'Flap Kicker, Side Traction Belts & Tape / Hot-Melt Sealer',
+      zh: '折盖打钩、夹持驱动带与胶带/热熔胶封箱系统',
     },
     colorHex: CAD_PALETTE.crimsonSeal,
     materialSpec: {
-      en: 'Servo Rotary Kicker Finger + Hard-Chrome Helical Plow Guides + 50/75 mm OPP Tape Head',
-      zh: '伺服同步打盖钩 + 镀硬铬螺旋折页导轨 + 免调张力 50/75 mm 胶带机芯（可选 Nordson 热熔胶）',
+      en: 'Twin Side-Drive Belts + Animated Kicker Arm + Plow Rails + OPP Tape Head OR Nordson Hot-Melt Melter & Nozzles',
+      zh: '双侧夹箱牵引带 + 同步短翼打盖臂 + 长翼折盖导杆 + 50/75 mm 胶带头 或 Nordson 热熔胶机与双喷嘴压合机构',
     },
     functionSummary: {
-      en: 'Folds leading & trailing minor flaps sequentially before plowing both major flaps shut and applying centered top/bottom sealing tape.',
-      zh: '装箱完成后按严格相位先勾折前后短摇盖，再经螺旋导轨合拢左右长摇盖并同步压贴上下封箱胶带。',
+      en: 'Positive side-drive belts square the case while the kicker arm & plow bars fold minor/major flaps before sealing with OPP tape or heated EVA glue.',
+      zh: '双侧皮带稳固夹持纸箱推进，打盖臂与螺旋导杆依次折合短/长摇盖，切换压敏胶带封口或热熔胶喷涂压合。',
     },
     keySpecs: [
       {
         label: { en: 'Sealing Options', zh: '封合方式' },
-        value: { en: 'OPP Pressure-Sensitive Tape or Hot-Melt EVA Adhesive', zh: 'OPP 压敏胶带封箱或热熔胶喷胶压合可选' },
+        value: { en: 'OPP Tape OR Hot-Melt EVA Adhesive (+1.4 kW melter)', zh: 'OPP 压敏胶带 或 热熔胶喷胶压合（含 +1.4 kW 熔胶机）' },
       },
     ],
     commonPitfall: {
-      en: 'Under-filled cases bow inward under top tape roller pressure — add internal flap support sword or switch to hot-melt glue for soft bags.',
-      zh: '箱内软袋未装满留有顶空时，胶带压轮下压会导致箱盖内塌封斜，软袋不满箱工况推荐热熔胶封箱。',
+      en: 'Under-filled cases or cold/wet frozen-food rooms weaken OPP tape adhesion — switch to hot-melt EVA glue for reliable fiber-tear seals.',
+      zh: '冷链潮湿环境或软袋不满箱顶空工况下 OPP 胶带易脱胶塌盖，推荐切换热熔胶实现强撕裂封合。',
     },
     getExplodeOffset: (flowSign) => [flowSign * 0.22, 0.34, 0],
   },

@@ -71,8 +71,13 @@ export function calculateCasePackerMetrics(
   const effectiveShiftPacks = effectiveShiftCases * packsPerCase;
 
   // ROM Utilities, Machine Weight & Magazine Refill Cadence
+  const isHotMelt = params.sealingType === 'hotMelt';
   const estElectricalKw = Number(
-    ((params.loadStyle === 'topLoad' ? 6.2 : 5.4) + (effectiveCasesPerMin / 25) * 2.8).toFixed(1),
+    (
+      (params.loadStyle === 'topLoad' ? 6.2 : 5.4) +
+      (isHotMelt ? 1.4 : 0) +
+      (effectiveCasesPerMin / 25) * 2.8
+    ).toFixed(1),
   );
   const estAirNlMin = Math.round(
     (params.loadStyle === 'topLoad' ? 260 : 140) +
@@ -90,7 +95,10 @@ export function calculateCasePackerMetrics(
       label: { en: 'Connected Power', zh: '装机参考电功率' },
       metricValue: formatElecKw(estElectricalKw, 'metric'),
       imperialValue: formatElecKw(estElectricalKw, 'imperial'),
-      basisNote: { en: '380–480V / 3Ph / 50–60Hz', zh: '380–480V / 三相 / 50–60Hz' },
+      basisNote: {
+        en: isHotMelt ? '380–480V / 3Ph (incl. +1.4 kW melter)' : '380–480V / 3Ph / 50–60Hz',
+        zh: isHotMelt ? '380–480V / 三相（含 +1.4 kW 热熔胶机）' : '380–480V / 三相 / 50–60Hz',
+      },
     },
     {
       id: 'compressed-air',
@@ -119,6 +127,10 @@ export function calculateCasePackerMetrics(
   ];
 
   const assumptions: AssumptionSummaryItem[] = [
+    {
+      label: { en: 'Case Sealing Method', zh: '封箱封合方式' },
+      value: isHotMelt ? 'Hot-Melt EVA Glue (Nordson)' : 'OPP Pressure-Sensitive Tape',
+    },
     { label: { en: 'Shift Duration', zh: '班次时长' }, value: `${shiftHours} h` },
     { label: { en: 'Carton Inner Clearance', zh: '入箱单向预留间隙' }, value: `${clearanceMm} mm` },
     { label: { en: 'Magazine Capacity', zh: '纸板库容量' }, value: `${magazineCapacity} blanks` },
@@ -170,12 +182,16 @@ export function calculateCasePackerMetrics(
       id: 'oversize-rsc-case',
       severity: 'info',
       title: {
-        en: 'Large RSC Master Carton — Verify Magazine & Tape Head Span',
+        en: 'Large RSC Master Carton — Verify Magazine & Sealer Span',
         zh: '外箱尺寸偏大 — 需核对纸板库与封箱机头跨距',
       },
       detail: {
-        en: `Internal carton ${caseInnerLengthMm}×${caseInnerWidthMm}×${caseInnerHeightMm} mm exceeds standard 600×400 mm Euro-pallet module.`,
-        zh: `纸箱内径 ${caseInnerLengthMm}×${caseInnerWidthMm}×${caseInnerHeightMm} mm 超出 600×400 mm 标准托盘模数，需选宽体机架与热熔胶封箱。`,
+        en: isHotMelt
+          ? `Internal carton ${caseInnerLengthMm}×${caseInnerWidthMm}×${caseInnerHeightMm} mm exceeds standard 600×400 mm Euro-pallet module; confirm hot-melt compression bar length.`
+          : `Internal carton ${caseInnerLengthMm}×${caseInnerWidthMm}×${caseInnerHeightMm} mm exceeds standard 600×400 mm Euro-pallet module; consider wide frame & switching to hot-melt glue.`,
+        zh: isHotMelt
+          ? `纸箱内径 ${caseInnerLengthMm}×${caseInnerWidthMm}×${caseInnerHeightMm} mm 超出 600×400 mm 标准托盘模数，请核对热熔胶压合保压长度。`
+          : `纸箱内径 ${caseInnerLengthMm}×${caseInnerWidthMm}×${caseInnerHeightMm} mm 超出 600×400 mm 标准托盘模数，需选宽体机架并建议切换热熔胶封箱。`,
       },
     });
   }

@@ -27,6 +27,7 @@ import {
 } from './biodigester/schema';
 import { calculateBiodigesterMetrics } from './biodigester/formulas';
 import { BIODIGESTER_SPECS } from './biodigester/specs';
+import { BIODIGESTER_VENDOR_REFERENCES } from './biodigester/references';
 
 import {
   getCasePackerClearanceZones,
@@ -36,6 +37,7 @@ import {
 } from './case-packer/schema';
 import { calculateCasePackerMetrics } from './case-packer/formulas';
 import { CASE_PACKER_SPECS } from './case-packer/specs';
+import { CASE_PACKER_VENDOR_REFERENCES } from './case-packer/references';
 
 // Guardrail #11: Lazy-load 3D equipment scene chunks on demand, then warm remaining tiny (~4 kB)
 // equipment chunks right after initial paint so equipment switching is 0ms & 100% offline-ready.
@@ -131,10 +133,12 @@ export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
     const bioSpecs = applyHygienicProfileToSpecs(BIODIGESTER_SPECS, hygienicProfile, 'biodigester');
     const item = EQUIPMENT_CATALOG[1];
 
+    const mixTag = biodigesterParams.agitatorType === 'submersibleMast' ? 'Submersible' : 'Central';
+    const heatTag = biodigesterParams.heatingType === 'externalExchanger' ? 'Ext. HX' : 'Coil';
     const solverSummary =
       biodigesterParams.solverMode === 'byHRT'
-        ? `HRT Solver (${biodigesterParams.targetHrtDays}d → Ø${bioMetrics.effectiveDiameterM}m)`
-        : `Vol Solver (HRT ${bioMetrics.hrtDays.toFixed(1)}d)`;
+        ? `HRT Solver (${biodigesterParams.targetHrtDays}d → Ø${bioMetrics.effectiveDiameterM}m) · ${mixTag} / ${heatTag}`
+        : `Vol Solver (HRT ${bioMetrics.hrtDays.toFixed(1)}d) · ${mixTag} / ${heatTag}`;
 
     return {
       descriptor: {
@@ -153,8 +157,13 @@ export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
         assumptions: bioMetrics.assumptions,
         warnings: bioMetrics.warnings,
         ports: bioPorts,
-        vendorReferences: [],
-        activeReferenceTags: [hygienicProfile],
+        vendorReferences: BIODIGESTER_VENDOR_REFERENCES,
+        activeReferenceTags: [
+          hygienicProfile,
+          biodigesterParams.agitatorType,
+          biodigesterParams.heatingType,
+          bioMetrics.thermalRegime,
+        ],
         renderScene: () => React.createElement(LazyBiodigesterScene, { params: biodigesterParams }),
       },
       warnings: bioMetrics.warnings,
@@ -171,7 +180,8 @@ export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
     const item = EQUIPMENT_CATALOG[2];
 
     const loadModeTag = casePackerParams.loadStyle === 'topLoad' ? 'Top-Load' : 'Side-Load';
-    const solverSummary = `${loadModeTag} · ${casePackerParams.colsC}×${casePackerParams.rowsR}×${casePackerParams.layersL} (${cpMetrics.effectiveCasesPerMin.toFixed(1)} cpm)`;
+    const sealTag = casePackerParams.sealingType === 'hotMelt' ? 'Hot-Melt' : 'Tape';
+    const solverSummary = `${loadModeTag} · ${sealTag} · ${casePackerParams.colsC}×${casePackerParams.rowsR}×${casePackerParams.layersL} (${cpMetrics.effectiveCasesPerMin.toFixed(1)} cpm)`;
 
     return {
       descriptor: {
@@ -190,8 +200,12 @@ export function useActiveEquipmentBundle(): ActiveEquipmentBundle {
         assumptions: cpMetrics.assumptions,
         warnings: cpMetrics.warnings,
         ports: cpPorts,
-        vendorReferences: [],
-        activeReferenceTags: [hygienicProfile],
+        vendorReferences: CASE_PACKER_VENDOR_REFERENCES,
+        activeReferenceTags: [
+          hygienicProfile,
+          casePackerParams.loadStyle,
+          casePackerParams.sealingType,
+        ],
         renderScene: () => React.createElement(LazyCasePackerScene, { params: casePackerParams }),
       },
       warnings: cpMetrics.warnings,

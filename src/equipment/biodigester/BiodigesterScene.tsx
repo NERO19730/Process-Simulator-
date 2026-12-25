@@ -17,6 +17,7 @@ import {
   AccessibilityZoneFloor3D,
   OperatorMannequin3D,
 } from '../../primitives3d/OperatorAccessibility3D';
+import { createHmiFaceplateTexture } from '../../primitives3d/cadGeometry';
 import {
   getBiodigesterPorts,
   resolveBiodigesterGeometry,
@@ -154,6 +155,8 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
   const flowSign = getFlowSign(params.flowDirection);
   const explodeT = params.explode / 100;
   const domeAlpha = params.guardOpacity / 100;
+  const isSubmersible = params.agitatorType === 'submersibleMast';
+  const isExternalHx = params.heatingType === 'externalExchanger';
 
   const { effectiveDiameterM, effectiveHeightM } = useMemo(
     () => resolveBiodigesterGeometry(params),
@@ -175,9 +178,27 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
   const isCutOpen = cutawayRad > 0.05;
 
   const agitatorRef = useRef<THREE.Group | null>(null);
+  const submersiblePropRef = useRef<THREE.Group | null>(null);
   const innerGasBagRef = useRef<THREE.Mesh | null>(null);
   const bubbleMeshRef = useRef<THREE.InstancedMesh | null>(null);
   const dummyObj = useMemo(() => new THREE.Object3D(), []);
+
+  // Live procedural biogas analyzer / PLC faceplate texture (0 KB external assets)
+  const hmiTexture = useMemo(() => {
+    if (serviceAccessMode) {
+      const title = lang === 'zh' ? 'AD-CSTR-520 · 检修安全模式' : 'AD-CSTR-520 · SERVICE MODE';
+      return createHmiFaceplateTexture(title, 'SAFE / VENT', '#F59E0B');
+    }
+    const title = `AD-CSTR-520 · CH4 ${Math.round(params.ch4FractionPct)}%`;
+    const readout = `${derived.dailyBiogasNm3d.toFixed(0)} Nm³/d`;
+    return createHmiFaceplateTexture(title, readout, '#10B981');
+  }, [lang, params.ch4FractionPct, derived.dailyBiogasNm3d, serviceAccessMode]);
+
+  useEffect(() => {
+    return () => {
+      hmiTexture.dispose();
+    };
+  }, [hmiTexture]);
 
   // Deterministic bubble seeds strictly confined inside the intact liquid wedge
   const bubbleSeeds = useMemo<BubbleSeed[]>(() => {
@@ -311,6 +332,39 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
     ]);
     const gasElbowPipe = new THREE.TubeGeometry(gasCurve, 24, 0.048, 12, false);
 
+    // Guide-Mast Submersible Agitator geometry (strictly inside intact liquid wedge!)
+    const phiMast = phiStart + phiLength * 0.58;
+    const rMast = Math.max(0.55, rIn - 0.3);
+    const mastClampY = SLAB_HEIGHT_M + effectiveHeightM + 0.04;
+    const mastMotorY = SLAB_HEIGHT_M + liqH * 0.44;
+    const mastClampStrut = buildStrutTransform(
+      [rAnchor * Math.sin(phiMast), mastClampY, rAnchor * Math.cos(phiMast)],
+      [rMast * Math.sin(phiMast), mastClampY, rMast * Math.cos(phiMast)],
+    );
+    const propRadius = Math.min(0.3, Math.max(0.18, rIn * 0.21));
+    const mastCableLen = Math.max(0.4, mastClampY + 0.12 - (mastMotorY + 0.12));
+
+    // External 3-Pass Tube-in-Tube Sludge Heat Exchanger Skid (rear-upstream side, clear of feed elbow z=-0.78)
+    const exchX = -(rOut + 0.66) * flowSign;
+    const exchZ = -1.16;
+    const hxNozzleZ = -1.04;
+    const hxNozzleX = Math.sqrt(Math.max(0.25, rOut * rOut - hxNozzleZ * hxNozzleZ));
+    const hxBotY = 0.32;
+    const hxMidY = 0.53;
+    const hxTopY = 0.74;
+    const hxPipeBotCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(exchX, hxBotY, exchZ),
+      new THREE.Vector3(-(rOut + 0.32) * flowSign, hxBotY, -1.12),
+      new THREE.Vector3(-hxNozzleX * flowSign, hxBotY, hxNozzleZ),
+    ]);
+    const hxPipeTopCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(exchX, hxTopY, exchZ),
+      new THREE.Vector3(-(rOut + 0.32) * flowSign, hxTopY, -1.12),
+      new THREE.Vector3(-hxNozzleX * flowSign, hxTopY, hxNozzleZ),
+    ]);
+    const hxTieInBot = new THREE.TubeGeometry(hxPipeBotCurve, 20, 0.042, 10, false);
+    const hxTieInTop = new THREE.TubeGeometry(hxPipeTopCurve, 20, 0.042, 10, false);
+
     const domeH = effectiveDiameterM * 0.28;
 
     return {
@@ -344,9 +398,32 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
       hydrofoilBlade,
       bafflePlate: new THREE.BoxGeometry(0.026, liqH * 0.78, 0.22),
 
+      // Submersible Guide-Mast Mixer (SUMA OPTIMIX archetype)
+      mastSquareBeam: new THREE.BoxGeometry(0.08, effectiveHeightM + 0.04, 0.08),
+      mastFloorSocket: new THREE.BoxGeometry(0.22, 0.04, 0.22),
+      mastWinchHousing: new THREE.BoxGeometry(0.28, 0.24, 0.28),
+      mastClampArm: new THREE.BoxGeometry(0.08, mastClampStrut.length, 0.1),
+      mastWinchDrum: new THREE.CylinderGeometry(0.055, 0.055, 0.18, 14),
+      mastWinchCrank: new THREE.BoxGeometry(0.025, 0.18, 0.025),
+      mastCable: new THREE.CylinderGeometry(0.008, 0.008, mastCableLen, 8),
+      mastSlideBracket: new THREE.BoxGeometry(0.13, 0.18, 0.13),
+      subMotorBody: new THREE.CylinderGeometry(0.11, 0.12, 0.46, 18),
+      subPropShroud: new THREE.TorusGeometry(propRadius + 0.025, 0.016, 10, 24),
+      subPropHub: new THREE.CylinderGeometry(0.045, 0.045, 0.09, 14),
+      subPropBlade: new THREE.BoxGeometry(0.06, propRadius, 0.018),
+
       // C-Coils & Vertical Supply/Return Manifolds
       cCoilGeoms,
       coilManifoldVert: new THREE.CylinderGeometry(0.044, 0.044, coilLevels[3] - coilLevels[0] + 0.2, 12),
+
+      // External 3-Pass Tube-in-Tube Heat Exchanger Skid
+      hxFootDisc: new THREE.CylinderGeometry(0.068, 0.075, 0.024, 16),
+      hxSupportLeg: new THREE.CylinderGeometry(0.028, 0.028, 0.78, 12),
+      hxOuterTube: new THREE.CylinderGeometry(0.068, 0.068, 0.86, 18),
+      hxEndFlange: new THREE.CylinderGeometry(0.09, 0.09, 0.032, 18),
+      hxUBend: new THREE.BoxGeometry(0.09, 0.26, 0.14),
+      hxTieInBot,
+      hxTieInTop,
 
       // Bubbles
       bubbleSphere: new THREE.SphereGeometry(1, 10, 10),
@@ -369,14 +446,36 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
       ),
       syphonStandpipe: new THREE.CylinderGeometry(0.08, 0.08, liqH * 0.65, 16),
 
-      // Double-Membrane Dome & Anchored PRV
+      // Local Biogas PLC / CH4 Analyzer HMI Pedestal
+      hmiPedestalPost: new THREE.CylinderGeometry(0.024, 0.024, 1.24, 12),
+      hmiBox: new THREE.BoxGeometry(0.36, 0.25, 0.042),
+      hmiScreenPlane: new THREE.PlaneGeometry(0.31, 0.2),
+
+      // Double-Membrane Dome, Support Air Blower & Anchored PRV
       outerDome: buildDomeLathe(rOut, phiStart, phiLength, 48, 20),
       innerGasCushion: buildDomeLathe(rIn * 0.96, phiStart, phiLength, 40, 16),
       prvRiser: new THREE.CylinderGeometry(0.055, 0.055, 0.38, 14),
       prvBody: new THREE.CylinderGeometry(0.1, 0.11, 0.26, 18),
+      blowerBase: new THREE.BoxGeometry(0.32, 0.04, 0.26),
+      blowerHousing: new THREE.CylinderGeometry(0.12, 0.12, 0.16, 18),
+      blowerDuct: new THREE.BoxGeometry(0.22, 0.09, 0.12),
 
       strutL,
       strutR,
+      phiMast,
+      rMast,
+      mastClampY,
+      mastMotorY,
+      mastClampStrut,
+      mastCableLen,
+      propRadius,
+      exchX,
+      exchZ,
+      hxNozzleX,
+      hxNozzleZ,
+      hxBotY,
+      hxMidY,
+      hxTopY,
       coilRadius,
       coilArcStart,
       coilArcLen,
@@ -410,8 +509,12 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
     const tSec = simClock.time;
     const omegaRadSec = (params.agitatorRpm * Math.PI * 2) / 60;
 
-    if (agitatorRef.current) {
+    if (agitatorRef.current && !isSubmersible) {
       agitatorRef.current.rotation.y = tSec * omegaRadSec * flowSign;
+    }
+
+    if (submersiblePropRef.current && isSubmersible) {
+      submersiblePropRef.current.rotation.z = tSec * omegaRadSec * 2.5 * flowSign;
     }
 
     if (innerGasBagRef.current) {
@@ -430,8 +533,9 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
         const progress = (b.phase + tSec * b.speed * 0.25 * gasRateBoost) % 1;
         const y = minY + progress * travelH;
         const r = b.rNorm * (rIn - 0.24);
-        // Gentle oscillation strictly INSIDE [phiStart + 0.08, phiStart + phiLength - 0.08]
-        const wobble = Math.sin(tSec * 1.2 + i) * 0.03;
+        // Gentle oscillation (plus tangential swirl in submersible mode) strictly INSIDE [0.06, 0.94]
+        const swirl = isSubmersible ? Math.sin(tSec * 0.65 * flowSign + progress * 2.4) * 0.04 : 0;
+        const wobble = Math.sin(tSec * 1.2 + i) * 0.03 + swirl;
         const clampedFrac = Math.min(0.94, Math.max(0.06, b.phiFrac + wobble));
         const phi = phiStart + clampedFrac * phiLength;
 
@@ -670,145 +774,348 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
         />
       </group>
 
-      {/* ④ Intact-Wall-Anchored Agitator Bridge, Baffles & Tapered Hydrofoil Agitator */}
+      {/* ④ Configurable Agitator: Central Hydrofoil Paddle OR Guide-Mast Submersible Mixer */}
       <group position={getOffset('central-agitator')}>
-        {/* V-shaped bridge legs anchored strictly on the intact rear curb ring (ZERO floating ends!) */}
-        <mesh
-          geometry={geoms.bridgeStrutL}
-          position={geoms.strutL.position}
-          quaternion={geoms.strutL.quaternion}
-          onClick={(e) => {
-            e.stopPropagation();
-            setSelectedSpecId('central-agitator');
-          }}
-        >
-          <meshStandardMaterial color={CAD_PALETTE.stainlessPolished} roughness={0.55} metalness={0.2} />
-        </mesh>
-        <mesh
-          geometry={geoms.bridgeStrutR}
-          position={geoms.strutR.position}
-          quaternion={geoms.strutR.quaternion}
-          onClick={(e) => {
-            e.stopPropagation();
-            setSelectedSpecId('central-agitator');
-          }}
-        >
-          <meshStandardMaterial color={CAD_PALETTE.stainlessPolished} roughness={0.55} metalness={0.2} />
-        </mesh>
-        {[geoms.phiAnchorL, geoms.phiAnchorR].map((phi, i) => (
-          <TechnicalMesh
-            key={i}
-            geometry={geoms.bridgeAnchorPad}
-            color={CAD_PALETTE.frameBaseDark}
-            position={[geoms.rAnchor * Math.sin(phi), SLAB_HEIGHT_M + effectiveHeightM + 0.05, geoms.rAnchor * Math.cos(phi)]}
-          />
-        ))}
-        {/* Anti-vortex interior baffles on intact rear wall */}
-        {[phiStart + phiLength * 0.35, phiStart + phiLength * 0.65].map((phi, i) => (
-          <group
-            key={i}
-            position={[(rIn - 0.14) * Math.sin(phi), SLAB_HEIGHT_M + liqH * 0.45, (rIn - 0.14) * Math.cos(phi)]}
-            rotation={[0, phi, 0]}
-          >
-            <TechnicalMesh geometry={geoms.bafflePlate} color={CAD_PALETTE.frameBaseDark} />
-          </group>
-        ))}
-
-        {/* Top Gearbox Pedestal & Drive Motor */}
-        <TechnicalMesh
-          geometry={geoms.hubPedestal}
-          color={CAD_PALETTE.frameBaseDark}
-          position={[0, SLAB_HEIGHT_M + effectiveHeightM + 0.14, 0]}
-          edgeThreshold={EDGE_THRESHOLD.CURVED}
-        />
-        <TechnicalMesh
-          geometry={geoms.driveMotor}
-          color={CAD_PALETTE.beltFoodBlue}
-          position={[0, SLAB_HEIGHT_M + effectiveHeightM + 0.46, 0]}
-          edgeThreshold={EDGE_THRESHOLD.CURVED}
-          selected={selectedSpecId === 'central-agitator'}
-          onSelect={selectHandler('central-agitator')}
-        />
-
-        {/* Rotating Shaft & Dual-Stage Pitched Hydrofoil Blades */}
-        <group ref={agitatorRef} position={[0, SLAB_HEIGHT_M, 0]}>
-          <TechnicalMesh
-            geometry={geoms.agitatorShaft}
-            color={CAD_PALETTE.stainlessPolished}
-            position={[0, effectiveHeightM * 0.54, 0]}
-            edgeThreshold={EDGE_THRESHOLD.CURVED}
-            onSelect={selectHandler('central-agitator')}
-          />
-          {[liqH * 0.34, liqH * 0.8].map((impY, stageIdx) => (
-            <group key={stageIdx} position={[0, impY, 0]} rotation={[0, stageIdx * 0.9, 0]}>
+        {!isSubmersible ? (
+          <>
+            {/* V-shaped bridge legs anchored strictly on the intact rear curb ring (ZERO floating ends!) */}
+            <mesh
+              geometry={geoms.bridgeStrutL}
+              position={geoms.strutL.position}
+              quaternion={geoms.strutL.quaternion}
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedSpecId('central-agitator');
+              }}
+            >
+              <meshStandardMaterial color={CAD_PALETTE.stainlessPolished} roughness={0.55} metalness={0.2} />
+            </mesh>
+            <mesh
+              geometry={geoms.bridgeStrutR}
+              position={geoms.strutR.position}
+              quaternion={geoms.strutR.quaternion}
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedSpecId('central-agitator');
+              }}
+            >
+              <meshStandardMaterial color={CAD_PALETTE.stainlessPolished} roughness={0.55} metalness={0.2} />
+            </mesh>
+            {[geoms.phiAnchorL, geoms.phiAnchorR].map((phi, i) => (
               <TechnicalMesh
-                geometry={geoms.agitatorHub}
-                color={CAD_PALETTE.copperHeat}
+                key={i}
+                geometry={geoms.bridgeAnchorPad}
+                color={CAD_PALETTE.frameBaseDark}
+                position={[geoms.rAnchor * Math.sin(phi), SLAB_HEIGHT_M + effectiveHeightM + 0.05, geoms.rAnchor * Math.cos(phi)]}
+              />
+            ))}
+            {/* Anti-vortex interior baffles on intact rear wall */}
+            {[phiStart + phiLength * 0.35, phiStart + phiLength * 0.65].map((phi, i) => (
+              <group
+                key={i}
+                position={[(rIn - 0.14) * Math.sin(phi), SLAB_HEIGHT_M + liqH * 0.45, (rIn - 0.14) * Math.cos(phi)]}
+                rotation={[0, phi, 0]}
+              >
+                <TechnicalMesh geometry={geoms.bafflePlate} color={CAD_PALETTE.frameBaseDark} />
+              </group>
+            ))}
+
+            {/* Top Gearbox Pedestal & Drive Motor */}
+            <TechnicalMesh
+              geometry={geoms.hubPedestal}
+              color={CAD_PALETTE.frameBaseDark}
+              position={[0, SLAB_HEIGHT_M + effectiveHeightM + 0.14, 0]}
+              edgeThreshold={EDGE_THRESHOLD.CURVED}
+            />
+            <TechnicalMesh
+              geometry={geoms.driveMotor}
+              color={CAD_PALETTE.beltFoodBlue}
+              position={[0, SLAB_HEIGHT_M + effectiveHeightM + 0.46, 0]}
+              edgeThreshold={EDGE_THRESHOLD.CURVED}
+              selected={selectedSpecId === 'central-agitator'}
+              onSelect={selectHandler('central-agitator')}
+            />
+
+            {/* Rotating Shaft & Dual-Stage Pitched Hydrofoil Blades */}
+            <group ref={agitatorRef} position={[0, SLAB_HEIGHT_M, 0]}>
+              <TechnicalMesh
+                geometry={geoms.agitatorShaft}
+                color={CAD_PALETTE.stainlessPolished}
+                position={[0, effectiveHeightM * 0.54, 0]}
                 edgeThreshold={EDGE_THRESHOLD.CURVED}
                 onSelect={selectHandler('central-agitator')}
               />
-              {[0, (Math.PI * 2) / 3, (Math.PI * 4) / 3].map((ang, bIdx) => (
-                <group key={bIdx} rotation={[0, ang, 0]}>
+              {[liqH * 0.34, liqH * 0.8].map((impY, stageIdx) => (
+                <group key={stageIdx} position={[0, impY, 0]} rotation={[0, stageIdx * 0.9, 0]}>
                   <TechnicalMesh
-                    geometry={geoms.hydrofoilBlade}
+                    geometry={geoms.agitatorHub}
                     color={CAD_PALETTE.copperHeat}
-                    rotation={[0.45, 0, 0]}
-                    selected={selectedSpecId === 'central-agitator'}
+                    edgeThreshold={EDGE_THRESHOLD.CURVED}
                     onSelect={selectHandler('central-agitator')}
                   />
+                  {[0, (Math.PI * 2) / 3, (Math.PI * 4) / 3].map((ang, bIdx) => (
+                    <group key={bIdx} rotation={[0, ang, 0]}>
+                      <TechnicalMesh
+                        geometry={geoms.hydrofoilBlade}
+                        color={CAD_PALETTE.copperHeat}
+                        rotation={[0.45, 0, 0]}
+                        selected={selectedSpecId === 'central-agitator'}
+                        onSelect={selectHandler('central-agitator')}
+                      />
+                    </group>
+                  ))}
                 </group>
               ))}
             </group>
-          ))}
-        </group>
+          </>
+        ) : (
+          <>
+            {/* Guide-Mast Submersible Propeller Mixer (SUMA OPTIMIX archetype, zero baffle clash) */}
+            <group position={[0, SLAB_HEIGHT_M, 0]}>
+              <TechnicalMesh
+                geometry={geoms.mastFloorSocket}
+                color={CAD_PALETTE.frameBaseDark}
+                position={[geoms.rMast * Math.sin(geoms.phiMast), 0.02, geoms.rMast * Math.cos(geoms.phiMast)]}
+              />
+              <TechnicalMesh
+                geometry={geoms.mastSquareBeam}
+                color={CAD_PALETTE.stainlessPolished}
+                position={[
+                  geoms.rMast * Math.sin(geoms.phiMast),
+                  (effectiveHeightM + 0.04) * 0.5,
+                  geoms.rMast * Math.cos(geoms.phiMast),
+                ]}
+                rotation={[0, geoms.phiMast, 0]}
+                selected={selectedSpecId === 'central-agitator'}
+                onSelect={selectHandler('central-agitator')}
+              />
+            </group>
+            {/* Curb-mounted winch housing & clamp strut connecting rAnchor to rMast */}
+            <mesh
+              geometry={geoms.mastClampArm}
+              position={geoms.mastClampStrut.position}
+              quaternion={geoms.mastClampStrut.quaternion}
+            >
+              <meshStandardMaterial color={CAD_PALETTE.frameBaseDark} roughness={0.55} metalness={0.2} />
+            </mesh>
+            <group
+              position={[
+                geoms.rAnchor * Math.sin(geoms.phiMast),
+                geoms.mastClampY + 0.12,
+                geoms.rAnchor * Math.cos(geoms.phiMast),
+              ]}
+              rotation={[0, geoms.phiMast, 0]}
+            >
+              <TechnicalMesh
+                geometry={geoms.mastWinchHousing}
+                color={CAD_PALETTE.frameBaseDark}
+                selected={selectedSpecId === 'central-agitator'}
+                onSelect={selectHandler('central-agitator')}
+              />
+              <TechnicalMesh
+                geometry={geoms.mastWinchDrum}
+                color={CAD_PALETTE.copperHeat}
+                position={[0.17, 0, 0]}
+                rotation={[0, 0, Math.PI / 2]}
+                edgeThreshold={EDGE_THRESHOLD.CURVED}
+              />
+              <TechnicalMesh
+                geometry={geoms.mastWinchCrank}
+                color={CAD_PALETTE.hmiSlate}
+                position={[0.26, 0.06, 0]}
+              />
+            </group>
+            {/* Vertical hoisting cable */}
+            <TechnicalMesh
+              geometry={geoms.mastCable}
+              color={CAD_PALETTE.hmiSlate}
+              position={[
+                geoms.rMast * Math.sin(geoms.phiMast),
+                geoms.mastMotorY + 0.12 + geoms.mastCableLen * 0.5,
+                geoms.rMast * Math.cos(geoms.phiMast),
+              ]}
+              edges={false}
+            />
+            {/* Submersible Torpedo Motor, Mast Slide Bracket & Tangential 3-Blade Propeller */}
+            <group
+              position={[
+                geoms.rMast * Math.sin(geoms.phiMast),
+                geoms.mastMotorY,
+                geoms.rMast * Math.cos(geoms.phiMast),
+              ]}
+            >
+              <TechnicalMesh
+                geometry={geoms.mastSlideBracket}
+                color={CAD_PALETTE.frameBaseDark}
+                rotation={[0, geoms.phiMast, 0]}
+              />
+              <group rotation={[0, geoms.phiMast + Math.PI * 0.62 * flowSign, 0]}>
+                <TechnicalMesh
+                  geometry={geoms.subMotorBody}
+                  color={CAD_PALETTE.beltFoodBlue}
+                  rotation={[Math.PI / 2, 0, 0]}
+                  edgeThreshold={EDGE_THRESHOLD.CURVED}
+                  selected={selectedSpecId === 'central-agitator'}
+                  onSelect={selectHandler('central-agitator')}
+                />
+                <TechnicalMesh
+                  geometry={geoms.subPropShroud}
+                  color={CAD_PALETTE.stainlessPolished}
+                  position={[0, 0, 0.25]}
+                  edges={false}
+                />
+                <group ref={submersiblePropRef} position={[0, 0, 0.26]}>
+                  <TechnicalMesh
+                    geometry={geoms.subPropHub}
+                    color={CAD_PALETTE.copperHeat}
+                    rotation={[Math.PI / 2, 0, 0]}
+                    edgeThreshold={EDGE_THRESHOLD.CURVED}
+                  />
+                  {[0, (Math.PI * 2) / 3, (Math.PI * 4) / 3].map((ang, bIdx) => (
+                    <group key={bIdx} rotation={[0, 0, ang]}>
+                      <TechnicalMesh
+                        geometry={geoms.subPropBlade}
+                        color={CAD_PALETTE.copperHeat}
+                        position={[0, geoms.propRadius * 0.55, 0]}
+                        rotation={[0, 0.35, 0]}
+                        selected={selectedSpecId === 'central-agitator'}
+                        onSelect={selectHandler('central-agitator')}
+                      />
+                    </group>
+                  ))}
+                </group>
+              </group>
+            </group>
+          </>
+        )}
 
         <SpecPin3D
           spec={SPEC_MAP['central-agitator']}
           lang={lang}
-          position={[0.22, SLAB_HEIGHT_M + effectiveHeightM + 0.68, 0.2]}
+          position={
+            isSubmersible
+              ? [
+                  geoms.rAnchor * Math.sin(geoms.phiMast),
+                  geoms.mastClampY + 0.42,
+                  geoms.rAnchor * Math.cos(geoms.phiMast),
+                ]
+              : [0.22, SLAB_HEIGHT_M + effectiveHeightM + 0.68, 0.2]
+          }
           selected={selectedSpecId === 'central-agitator'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
         />
       </group>
 
-      {/* ⑤ Wall-Mounted C-Shaped Heating Coil Manifolds (ZERO midair loops!) */}
+      {/* ⑤ Heating Loop: Internal Wall C-Coils OR External 3-Pass Tube-in-Tube Heat Exchanger */}
       <group position={getOffset('heating-coil')}>
-        <group position={[0, SLAB_HEIGHT_M, 0]}>
-          {geoms.cCoilGeoms.map((g, idx) => (
+        {!isExternalHx ? (
+          <group position={[0, SLAB_HEIGHT_M, 0]}>
+            {geoms.cCoilGeoms.map((g, idx) => (
+              <TechnicalMesh
+                key={idx}
+                geometry={g}
+                color={CAD_PALETTE.crimsonSeal}
+                edges={false}
+                selected={selectedSpecId === 'heating-coil'}
+                onSelect={selectHandler('heating-coil')}
+              />
+            ))}
+            {/* Vertical Supply & Return Manifold Risers connecting C-loop ends */}
+            {[geoms.coilArcStart, geoms.coilArcStart + geoms.coilArcLen].map((phi, i) => (
+              <TechnicalMesh
+                key={i}
+                geometry={geoms.coilManifoldVert}
+                color={CAD_PALETTE.copperHeat}
+                position={[
+                  geoms.coilRadius * Math.sin(phi),
+                  (geoms.coilLevels[0] + geoms.coilLevels[3]) * 0.5,
+                  geoms.coilRadius * Math.cos(phi),
+                ]}
+                edges={false}
+              />
+            ))}
+          </group>
+        ) : (
+          <group>
+            {/* Floor-grounded 3-Pass External Tube-in-Tube Heat Exchanger Skid */}
+            {[-0.32, 0.32].map((dx, i) => (
+              <group key={i} position={[geoms.exchX + dx, 0, geoms.exchZ]}>
+                <TechnicalMesh
+                  geometry={geoms.hxFootDisc}
+                  color={CAD_PALETTE.frameBaseDark}
+                  position={[0, 0.012, 0]}
+                  edgeThreshold={EDGE_THRESHOLD.CURVED}
+                />
+                <TechnicalMesh
+                  geometry={geoms.hxSupportLeg}
+                  color={CAD_PALETTE.stainlessPolished}
+                  position={[0, 0.414, 0]}
+                  edgeThreshold={EDGE_THRESHOLD.CURVED}
+                />
+              </group>
+            ))}
+            {[geoms.hxBotY, geoms.hxMidY, geoms.hxTopY].map((ty, i) => (
+              <group key={i} position={[geoms.exchX, ty, geoms.exchZ]}>
+                <TechnicalMesh
+                  geometry={geoms.hxOuterTube}
+                  color={CAD_PALETTE.crimsonSeal}
+                  rotation={[0, 0, Math.PI / 2]}
+                  edgeThreshold={EDGE_THRESHOLD.CURVED}
+                  selected={selectedSpecId === 'heating-coil'}
+                  onSelect={selectHandler('heating-coil')}
+                />
+                {[-0.43, 0.43].map((ex, j) => (
+                  <TechnicalMesh
+                    key={j}
+                    geometry={geoms.hxEndFlange}
+                    color={CAD_PALETTE.stainlessPolished}
+                    position={[ex, 0, 0]}
+                    rotation={[0, 0, Math.PI / 2]}
+                    edgeThreshold={EDGE_THRESHOLD.CURVED}
+                  />
+                ))}
+              </group>
+            ))}
+            {/* Alternating End U-Bend Headers */}
             <TechnicalMesh
-              key={idx}
-              geometry={g}
-              color={CAD_PALETTE.crimsonSeal}
-              edges={false}
-              selected={selectedSpecId === 'heating-coil'}
-              onSelect={selectHandler('heating-coil')}
-            />
-          ))}
-          {/* Vertical Supply & Return Manifold Risers connecting C-loop ends */}
-          {[geoms.coilArcStart, geoms.coilArcStart + geoms.coilArcLen].map((phi, i) => (
-            <TechnicalMesh
-              key={i}
-              geometry={geoms.coilManifoldVert}
+              geometry={geoms.hxUBend}
               color={CAD_PALETTE.copperHeat}
-              position={[
-                geoms.coilRadius * Math.sin(phi),
-                (geoms.coilLevels[0] + geoms.coilLevels[3]) * 0.5,
-                geoms.coilRadius * Math.cos(phi),
-              ]}
-              edges={false}
+              position={[geoms.exchX + 0.46, (geoms.hxBotY + geoms.hxMidY) * 0.5, geoms.exchZ]}
             />
-          ))}
-        </group>
+            <TechnicalMesh
+              geometry={geoms.hxUBend}
+              color={CAD_PALETTE.copperHeat}
+              position={[geoms.exchX - 0.46, (geoms.hxMidY + geoms.hxTopY) * 0.5, geoms.exchZ]}
+            />
+            {/* Flanged Tie-In Pipes to Tank Rear-Side Wall (z = -1.04) */}
+            <TechnicalMesh geometry={geoms.hxTieInBot} color={CAD_PALETTE.copperHeat} edges={false} />
+            <TechnicalMesh geometry={geoms.hxTieInTop} color={CAD_PALETTE.crimsonSeal} edges={false} />
+            {[geoms.hxBotY, geoms.hxTopY].map((ty, i) => (
+              <TechnicalMesh
+                key={i}
+                geometry={geoms.nozzleFlange}
+                color={CAD_PALETTE.stainlessPolished}
+                position={[-geoms.hxNozzleX * flowSign, ty, geoms.hxNozzleZ]}
+                rotation={[0, 0, Math.PI / 2]}
+                edgeThreshold={EDGE_THRESHOLD.CURVED}
+              />
+            ))}
+          </group>
+        )}
 
         <SpecPin3D
           spec={SPEC_MAP['heating-coil']}
           lang={lang}
-          position={[
-            geoms.coilRadius * Math.sin(phiStart + 0.35),
-            SLAB_HEIGHT_M + geoms.coilLevels[2],
-            geoms.coilRadius * Math.cos(phiStart + 0.35),
-          ]}
+          position={
+            isExternalHx
+              ? [geoms.exchX, 1.15, geoms.exchZ]
+              : [
+                  geoms.coilRadius * Math.sin(phiStart + 0.35),
+                  SLAB_HEIGHT_M + geoms.coilLevels[2],
+                  geoms.coilRadius * Math.cos(phiStart + 0.35),
+                ]
+          }
           selected={selectedSpecId === 'heating-coil'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
@@ -848,12 +1155,46 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
           edgeThreshold={EDGE_THRESHOLD.CURVED}
         />
 
+        {/* Local Biogas PLC / CH4 Analyzer HMI Pedestal (grounded at y=0, clear of pumpSkid z<=0.28, facing A1 operator) */}
+        <group position={[-(rOut + 0.56) * flowSign, 0, 0.48]}>
+          <TechnicalMesh
+            geometry={geoms.hxFootDisc}
+            color={CAD_PALETTE.frameBaseDark}
+            position={[0, 0.012, 0]}
+            edgeThreshold={EDGE_THRESHOLD.CURVED}
+          />
+          <TechnicalMesh
+            geometry={geoms.hmiPedestalPost}
+            color={CAD_PALETTE.stainlessPolished}
+            position={[0, 0.644, 0]}
+            edgeThreshold={EDGE_THRESHOLD.CURVED}
+          />
+          <group position={[0, 1.32, 0]} rotation={[-0.18, 0, 0]}>
+            <TechnicalMesh
+              geometry={geoms.hmiBox}
+              color={CAD_PALETTE.hmiSlate}
+              selected={selectedSpecId === 'feed-manifold'}
+              onSelect={selectHandler('feed-manifold')}
+            />
+            <mesh
+              geometry={geoms.hmiScreenPlane}
+              position={[0, 0, 0.023]}
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedSpecId('feed-manifold');
+              }}
+            >
+              <meshBasicMaterial map={hmiTexture} />
+            </mesh>
+          </group>
+        </group>
+
         <FlowArrow3D position={[-(rOut + 0.58) * flowSign, 1.18, 0]} flowSign={flowSign} color="#2563EB" />
 
         <SpecPin3D
           spec={SPEC_MAP['feed-manifold']}
           lang={lang}
-          position={[-(rOut + 0.56) * flowSign, 1.42, 0.16]}
+          position={[-(rOut + 0.56) * flowSign, 1.56, 0.48]}
           selected={selectedSpecId === 'feed-manifold'}
           visible={showSpecPins}
           onSelect={setSelectedSpecId}
@@ -923,7 +1264,7 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
         />
       </group>
 
-      {/* ⑧ Double-Membrane Biogas Dome & Curb-Anchored PRV Relief Valve */}
+      {/* ⑧ Double-Membrane Biogas Dome, Support Air Blower & Curb-Anchored PRV Relief Valve */}
       <group position={getOffset('membrane-dome')}>
         <group position={[0, SLAB_HEIGHT_M + effectiveHeightM, 0]}>
           <mesh
@@ -957,6 +1298,36 @@ export const BiodigesterScene: React.FC<BiodigesterSceneProps> = ({ params }) =>
             selected={selectedSpecId === 'membrane-dome'}
             onSelect={selectHandler('membrane-dome')}
           />
+
+          {/* Outer-Dome Constant-Pressure Support Air Blower anchored on intact curb ring */}
+          <group
+            position={[
+              geoms.rAnchor * Math.sin(phiStart + phiLength * 0.28),
+              0.04,
+              geoms.rAnchor * Math.cos(phiStart + phiLength * 0.28),
+            ]}
+            rotation={[0, phiStart + phiLength * 0.28, 0]}
+          >
+            <TechnicalMesh
+              geometry={geoms.blowerBase}
+              color={CAD_PALETTE.frameBaseDark}
+              position={[0, 0.02, 0]}
+            />
+            <TechnicalMesh
+              geometry={geoms.blowerHousing}
+              color={CAD_PALETTE.beltFoodBlue}
+              position={[0, 0.16, 0]}
+              rotation={[0, 0, Math.PI / 2]}
+              edgeThreshold={EDGE_THRESHOLD.CURVED}
+              selected={selectedSpecId === 'membrane-dome'}
+              onSelect={selectHandler('membrane-dome')}
+            />
+            <TechnicalMesh
+              geometry={geoms.blowerDuct}
+              color={CAD_PALETTE.stainlessPolished}
+              position={[0, 0.14, -0.14]}
+            />
+          </group>
 
           {/* PRV Relief Valve strictly anchored on intact rear curb ring (ZERO floating!) */}
           <group

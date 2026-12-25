@@ -78,4 +78,19 @@ describe('Slice #3 Automatic Case Packer Formulas & Guardrails', () => {
       expect(Number.isFinite(res.effectiveCasesPerMin)).toBe(true);
     }
   });
+
+  it('adds +1.4 kW melter load, updates assumptions, and sanitizes invalid sealingType', () => {
+    const tape = calculateCasePackerMetrics({ ...DEFAULT_CASE_PACKER_PARAMS, sealingType: 'tape' });
+    const hotMelt = calculateCasePackerMetrics({ ...DEFAULT_CASE_PACKER_PARAMS, sealingType: 'hotMelt' });
+    expect(hotMelt.estElectricalKw).toBeCloseTo(tape.estElectricalKw + 1.4, 2);
+    expect(
+      hotMelt.assumptions.some((a) => a.value.includes('Hot-Melt EVA Glue')),
+    ).toBe(true);
+    expect(
+      tape.assumptions.some((a) => a.value.includes('OPP Pressure-Sensitive Tape')),
+    ).toBe(true);
+
+    const sanitized = sanitizeCasePackerParams({ sealingType: 'invalid' as never });
+    expect(sanitized.sealingType).toBe('tape');
+  });
 });

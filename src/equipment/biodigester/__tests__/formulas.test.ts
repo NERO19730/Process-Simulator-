@@ -71,4 +71,51 @@ describe('Slice #2 Anaerobic Biodigester Formulas & Guardrails', () => {
       expect(Number.isFinite(m.dailyBiogasNm3d)).toBe(true);
     }
   });
+
+  it('adjusts power density, advisories, and sanitization for agitatorType and heatingType', () => {
+    const central = calculateBiodigesterMetrics(DEFAULT_BIODIGESTER_PARAMS);
+    const submersible = calculateBiodigesterMetrics({
+      ...DEFAULT_BIODIGESTER_PARAMS,
+      agitatorType: 'submersibleMast',
+    });
+    expect(submersible.agitatorPowerKw).toBeGreaterThan(central.agitatorPowerKw);
+
+    // Wide tank (D > 1.45 * H) warns on centralPaddle, clears on submersibleMast
+    const wideCentral = calculateBiodigesterMetrics({
+      ...DEFAULT_BIODIGESTER_PARAMS,
+      tankDiameter: 10.0,
+      tankHeight: 5.0,
+      agitatorType: 'centralPaddle',
+    });
+    expect(wideCentral.warnings.some((w) => w.id === 'wide-tank-mixing')).toBe(true);
+    const wideSub = calculateBiodigesterMetrics({
+      ...DEFAULT_BIODIGESTER_PARAMS,
+      tankDiameter: 10.0,
+      tankHeight: 5.0,
+      agitatorType: 'submersibleMast',
+    });
+    expect(wideSub.warnings.some((w) => w.id === 'wide-tank-mixing')).toBe(false);
+
+    // High VS (> 85 kg/m³) warns on internalCoil, clears on externalExchanger
+    const foulCoil = calculateBiodigesterMetrics({
+      ...DEFAULT_BIODIGESTER_PARAMS,
+      volatileSolidsKgM3: 95,
+      heatingType: 'internalCoil',
+    });
+    expect(foulCoil.warnings.some((w) => w.id === 'coil-fouling-high-vs')).toBe(true);
+    const cleanHx = calculateBiodigesterMetrics({
+      ...DEFAULT_BIODIGESTER_PARAMS,
+      volatileSolidsKgM3: 95,
+      heatingType: 'externalExchanger',
+    });
+    expect(cleanHx.warnings.some((w) => w.id === 'coil-fouling-high-vs')).toBe(false);
+
+    // Invalid enum values sanitize back to safe defaults
+    const sanitized = sanitizeBiodigesterParams({
+      agitatorType: 'invalid' as never,
+      heatingType: 'invalid' as never,
+    });
+    expect(sanitized.agitatorType).toBe('centralPaddle');
+    expect(sanitized.heatingType).toBe('internalCoil');
+  });
 });

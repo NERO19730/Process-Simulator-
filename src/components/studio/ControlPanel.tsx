@@ -595,6 +595,69 @@ const BiodigesterSetupTab: React.FC = () => {
         </div>
       </div>
 
+      {/* Architecture Toggles (Agitation & Heating Loop) */}
+      <div className="space-y-1.5 rounded-xl border border-sky-200/90 bg-sky-50/50 p-1.5">
+        <div className="px-1 text-[9.5px] font-bold tracking-wider text-sky-900 uppercase">
+          {lang === 'zh' ? '搅拌架构' : 'Agitation Architecture'}
+        </div>
+        <div className="grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            data-agitator-type="centralPaddle"
+            onClick={() => updateParams({ agitatorType: 'centralPaddle' })}
+            className={`rounded-lg px-2 py-1 text-[10.5px] font-bold cursor-pointer ${
+              params.agitatorType === 'centralPaddle'
+                ? 'bg-sky-600 text-white shadow-2xs'
+                : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {lang === 'zh' ? '中心桨叶' : 'Central Paddle'}
+          </button>
+          <button
+            type="button"
+            data-agitator-type="submersibleMast"
+            onClick={() => updateParams({ agitatorType: 'submersibleMast' })}
+            className={`rounded-lg px-2 py-1 text-[10.5px] font-bold cursor-pointer ${
+              params.agitatorType === 'submersibleMast'
+                ? 'bg-sky-600 text-white shadow-2xs'
+                : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {lang === 'zh' ? '导杆潜水搅拌' : 'Submersible Mast'}
+          </button>
+        </div>
+
+        <div className="px-1 pt-0.5 text-[9.5px] font-bold tracking-wider text-sky-900 uppercase">
+          {lang === 'zh' ? '加热方式' : 'Heating Loop'}
+        </div>
+        <div className="grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            data-heating-type="internalCoil"
+            onClick={() => updateParams({ heatingType: 'internalCoil' })}
+            className={`rounded-lg px-2 py-1 text-[10.5px] font-bold cursor-pointer ${
+              params.heatingType === 'internalCoil'
+                ? 'bg-sky-600 text-white shadow-2xs'
+                : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {lang === 'zh' ? '内壁盘管' : 'Internal Coils'}
+          </button>
+          <button
+            type="button"
+            data-heating-type="externalExchanger"
+            onClick={() => updateParams({ heatingType: 'externalExchanger' })}
+            className={`rounded-lg px-2 py-1 text-[10.5px] font-bold cursor-pointer ${
+              params.heatingType === 'externalExchanger'
+                ? 'bg-sky-600 text-white shadow-2xs'
+                : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {lang === 'zh' ? '外置套管换热' : 'External Exchanger'}
+          </button>
+        </div>
+      </div>
+
       <div className="space-y-2.5 rounded-xl border border-slate-200/80 bg-slate-50/60 p-2.5">
         <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-white p-0.5">
           <button
@@ -830,32 +893,67 @@ const CasePackerSetupTab: React.FC = () => {
         </div>
       </div>
 
-      {/* Loader Architecture Toggle */}
-      <div className="grid grid-cols-2 gap-1 rounded-xl border border-sky-200/90 bg-sky-50/50 p-1">
-        <button
-          type="button"
-          data-load-style="topLoad"
-          onClick={() => updateParams({ loadStyle: 'topLoad' })}
-          className={`rounded-lg px-2 py-1.5 text-[11px] font-bold cursor-pointer ${
-            params.loadStyle === 'topLoad'
-              ? 'bg-sky-600 text-white shadow-2xs'
-              : 'text-slate-700 hover:bg-white'
-          }`}
-        >
-          {lang === 'zh' ? '顶装龙门' : 'Top-Load'}
-        </button>
-        <button
-          type="button"
-          data-load-style="sideLoad"
-          onClick={() => updateParams({ loadStyle: 'sideLoad' })}
-          className={`rounded-lg px-2 py-1.5 text-[11px] font-bold cursor-pointer ${
-            params.loadStyle === 'sideLoad'
-              ? 'bg-sky-600 text-white shadow-2xs'
-              : 'text-slate-700 hover:bg-white'
-          }`}
-        >
-          {lang === 'zh' ? '卧式侧推' : 'Side-Load'}
-        </button>
+      {/* Architecture Toggles (Loading Architecture & Case Sealing) */}
+      <div className="space-y-1.5 rounded-xl border border-sky-200/90 bg-sky-50/50 p-1.5">
+        <div className="px-1 text-[9.5px] font-bold tracking-wider text-sky-900 uppercase">
+          {lang === 'zh' ? '装箱架构' : 'Loading Architecture'}
+        </div>
+        <div className="grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            data-load-style="topLoad"
+            onClick={() => updateParams({ loadStyle: 'topLoad' })}
+            className={`rounded-lg px-2 py-1 text-[10.5px] font-bold cursor-pointer ${
+              params.loadStyle === 'topLoad'
+                ? 'bg-sky-600 text-white shadow-2xs'
+                : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {lang === 'zh' ? '顶装龙门' : 'Top-Load'}
+          </button>
+          <button
+            type="button"
+            data-load-style="sideLoad"
+            onClick={() => updateParams({ loadStyle: 'sideLoad' })}
+            className={`rounded-lg px-2 py-1 text-[10.5px] font-bold cursor-pointer ${
+              params.loadStyle === 'sideLoad'
+                ? 'bg-sky-600 text-white shadow-2xs'
+                : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {lang === 'zh' ? '卧式侧推' : 'Side-Load'}
+          </button>
+        </div>
+
+        <div className="px-1 pt-0.5 text-[9.5px] font-bold tracking-wider text-sky-900 uppercase">
+          {lang === 'zh' ? '封箱方式' : 'Case Sealing'}
+        </div>
+        <div className="grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            data-sealing-type="tape"
+            onClick={() => updateParams({ sealingType: 'tape' })}
+            className={`rounded-lg px-2 py-1 text-[10.5px] font-bold cursor-pointer ${
+              params.sealingType === 'tape'
+                ? 'bg-sky-600 text-white shadow-2xs'
+                : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {lang === 'zh' ? 'OPP 胶带' : 'OPP Tape'}
+          </button>
+          <button
+            type="button"
+            data-sealing-type="hotMelt"
+            onClick={() => updateParams({ sealingType: 'hotMelt' })}
+            className={`rounded-lg px-2 py-1 text-[10.5px] font-bold cursor-pointer ${
+              params.sealingType === 'hotMelt'
+                ? 'bg-sky-600 text-white shadow-2xs'
+                : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {lang === 'zh' ? '热熔胶封箱' : 'Hot-Melt Glue'}
+          </button>
+        </div>
       </div>
 
       {/* C x R x L Matrix */}
