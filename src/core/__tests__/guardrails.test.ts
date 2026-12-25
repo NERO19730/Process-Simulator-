@@ -59,6 +59,18 @@ describe('Process-Simulator v3.0 — Registry-Driven 12 Non-Negotiable Engineeri
     expect(bioScene).toContain('buildSolidAnnularCutaway');
     expect(bioScene).toContain('shellCap');
     expect(bioScene).toContain('instancedMesh');
+
+    const vffsScene = fs.readFileSync(
+      path.join(SRC_ROOT, 'equipment/vffs-bagger/VffsBaggerScene.tsx'),
+      'utf8',
+    );
+    expect(vffsScene).toContain('buildConicalFrustumCutaway');
+
+    const rbfScene = fs.readFileSync(
+      path.join(SRC_ROOT, 'equipment/rotary-filler/RotaryFillerScene.tsx'),
+      'utf8',
+    );
+    expect(rbfScene).toContain('buildSolidAnnularCutaway');
   });
 
   it('Guardrail #5: enforces depthWrite: false for translucent materials', () => {
@@ -96,6 +108,13 @@ describe('Process-Simulator v3.0 — Registry-Driven 12 Non-Negotiable Engineeri
       colsC: 0,
       rowsR: -3,
       layersL: 99,
+      speedBpm: Number.NaN,
+      targetShiftKg: Number.POSITIVE_INFINITY,
+      speedBph: Number.NaN,
+      targetShiftLiters: -5000,
+      fillVolumeMl: -10,
+      viscosityCp: Number.POSITIVE_INFINITY,
+      valveCount: 0,
       explode: Number.NaN,
       guardOpacity: -120,
       cutawayAngleDeg: 999,

@@ -14,6 +14,16 @@ import {
   sanitizeCasePackerParams,
   type CasePackerParams,
 } from './case-packer/schema';
+import {
+  DEFAULT_VFFS_BAGGER_PARAMS,
+  sanitizeVffsBaggerParams,
+  type VffsBaggerParams,
+} from './vffs-bagger/schema';
+import {
+  DEFAULT_ROTARY_FILLER_PARAMS,
+  sanitizeRotaryFillerParams,
+  type RotaryFillerParams,
+} from './rotary-filler/schema';
 
 /**
  * Pure TypeScript equipment parameter codecs (zero React / store / registry imports)
@@ -23,6 +33,8 @@ export interface EquipmentParamsMap {
   'flow-wrapper': FlowWrapperParams;
   biodigester: BiodigesterParams;
   'case-packer': CasePackerParams;
+  'vffs-bagger': VffsBaggerParams;
+  'rotary-filler': RotaryFillerParams;
 }
 
 export interface EquipmentParamCodec<K extends EquipmentId> {
@@ -34,6 +46,8 @@ export const EQUIPMENT_IDS: readonly EquipmentId[] = [
   'flow-wrapper',
   'biodigester',
   'case-packer',
+  'vffs-bagger',
+  'rotary-filler',
 ];
 
 export const EQUIPMENT_CODECS: { [K in EquipmentId]: EquipmentParamCodec<K> } = {
@@ -52,6 +66,16 @@ export const EQUIPMENT_CODECS: { [K in EquipmentId]: EquipmentParamCodec<K> } = 
     sanitizeParams: (raw) =>
       sanitizeCasePackerParams(raw as Partial<Record<keyof CasePackerParams, unknown>>),
   },
+  'vffs-bagger': {
+    defaultParams: DEFAULT_VFFS_BAGGER_PARAMS,
+    sanitizeParams: (raw) =>
+      sanitizeVffsBaggerParams(raw as Partial<Record<keyof VffsBaggerParams, unknown>>),
+  },
+  'rotary-filler': {
+    defaultParams: DEFAULT_ROTARY_FILLER_PARAMS,
+    sanitizeParams: (raw) =>
+      sanitizeRotaryFillerParams(raw as Partial<Record<keyof RotaryFillerParams, unknown>>),
+  },
 };
 
 export function createDefaultEquipmentParamsMap(): EquipmentParamsMap {
@@ -59,6 +83,8 @@ export function createDefaultEquipmentParamsMap(): EquipmentParamsMap {
     'flow-wrapper': { ...DEFAULT_FLOW_WRAPPER_PARAMS },
     biodigester: { ...DEFAULT_BIODIGESTER_PARAMS },
     'case-packer': { ...DEFAULT_CASE_PACKER_PARAMS },
+    'vffs-bagger': { ...DEFAULT_VFFS_BAGGER_PARAMS },
+    'rotary-filler': { ...DEFAULT_ROTARY_FILLER_PARAMS },
   };
 }
 

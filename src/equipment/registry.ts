@@ -46,15 +46,41 @@ import { CASE_PACKER_SPECS } from './case-packer/specs';
 import { CASE_PACKER_VENDOR_REFERENCES } from './case-packer/references';
 import { CasePackerSetupTab } from './case-packer/CasePackerSetupTab';
 
+import {
+  getVffsBaggerClearanceZones,
+  getVffsBaggerEnvelope,
+  getVffsBaggerPorts,
+  getVffsBaggerServiceEnvelope,
+} from './vffs-bagger/schema';
+import { calculateVffsBaggerMetrics } from './vffs-bagger/formulas';
+import { VFFS_BAGGER_SPECS } from './vffs-bagger/specs';
+import { VFFS_BAGGER_VENDOR_REFERENCES } from './vffs-bagger/references';
+import { VffsBaggerSetupTab } from './vffs-bagger/VffsBaggerSetupTab';
+
+import {
+  getRotaryFillerClearanceZones,
+  getRotaryFillerEnvelope,
+  getRotaryFillerPorts,
+  getRotaryFillerServiceEnvelope,
+} from './rotary-filler/schema';
+import { calculateRotaryFillerMetrics } from './rotary-filler/formulas';
+import { ROTARY_FILLER_SPECS } from './rotary-filler/specs';
+import { ROTARY_FILLER_VENDOR_REFERENCES } from './rotary-filler/references';
+import { RotaryFillerSetupTab } from './rotary-filler/RotaryFillerSetupTab';
+
 // Guardrail #11: Lazy-load every 3D equipment scene chunk on demand.
 // No eager startup pre-warm loop — chunks are preloaded on hover/focus inside EquipmentCatalogPopover.
 const loadFlowWrapper = () => import('./flow-wrapper/FlowWrapperScene');
 const loadBiodigester = () => import('./biodigester/BiodigesterScene');
 const loadCasePacker = () => import('./case-packer/CasePackerScene');
+const loadVffsBagger = () => import('./vffs-bagger/VffsBaggerScene');
+const loadRotaryFiller = () => import('./rotary-filler/RotaryFillerScene');
 
 const LazyFlowWrapperScene = React.lazy(() => loadFlowWrapper());
 const LazyBiodigesterScene = React.lazy(() => loadBiodigester());
 const LazyCasePackerScene = React.lazy(() => loadCasePacker());
+const LazyVffsBaggerScene = React.lazy(() => loadVffsBagger());
+const LazyRotaryFillerScene = React.lazy(() => loadRotaryFiller());
 
 const preloadedIds = new Set<EquipmentId>();
 
@@ -297,6 +323,163 @@ export const EQUIPMENT_MODULE_MAP: { [K in EquipmentId]: EquipmentModuleDefiniti
     SetupTab: CasePackerSetupTab,
     preloadScene: loadCasePacker,
     renderScene: (params) => React.createElement(LazyCasePackerScene, { params }),
+  },
+  'vffs-bagger': {
+    id: 'vffs-bagger',
+    categoryId: 'primary-packaging',
+    archetype: 'hybrid',
+    sliceLabel: '#4',
+    code: 'VFFS-2600',
+    name: {
+      en: 'Vertical Form-Fill-Seal (VFFS)',
+      zh: '立式制袋充填包装机 (VFFS)',
+    },
+    shortName: {
+      en: 'VFFS Bagger',
+      zh: '立式包装机',
+    },
+    tagline: {
+      en: 'Multihead weigher / cutaway auger vertical bagger with pillow & block-bottom pouches',
+      zh: '10斗组合秤/半剖伺服螺杆切换，支持枕式袋与四边折角块底袋',
+    },
+    keywords: ['vffs', 'vertical', 'bagger', 'multihead', 'auger', 'pouch', 'snack', 'coffee', '立包机', '立式', '组合秤', '螺杆'],
+    available: true,
+    hygienicMode: 'packaging-line',
+    dxfFootprint: 'rect',
+    specs: VFFS_BAGGER_SPECS,
+    vendorReferences: VFFS_BAGGER_VENDOR_REFERENCES,
+    computeBundle: (params, hygienicProfile) => {
+      const m = calculateVffsBaggerMetrics(params);
+      const doserTag = params.dosingType === 'auger' ? 'Auger' : 'Multihead';
+      const styleTag = params.bagStyle === 'gussetedBlock' ? 'Block-Bottom' : 'Pillow';
+      const solverSummary =
+        params.solverMode === 'byShiftWeight'
+          ? `Reverse (${m.effectiveBpm.toFixed(0)} bpm) · ${doserTag} / ${styleTag}`
+          : `Forward (${params.speedBpm.toFixed(0)} bpm) · ${doserTag} / ${styleTag}`;
+
+      return {
+        solverSummary,
+        envelope: getVffsBaggerEnvelope(params),
+        serviceEnvelope: getVffsBaggerServiceEnvelope(params),
+        clearanceZones: getVffsBaggerClearanceZones(params),
+        ports: getVffsBaggerPorts(params),
+        metrics: m.cards,
+        utilities: m.utilities,
+        assumptions: m.assumptions,
+        warnings: m.warnings,
+        activeReferenceTags: [
+          hygienicProfile,
+          params.dosingType,
+          params.bagStyle,
+        ],
+      };
+    },
+    formatSnapshotLabel: (p) =>
+      `VFFS · ${p.speedBpm}bpm · ${p.dosingType === 'auger' ? 'Auger' : 'MH'} · ${p.targetWeightG}g`,
+    getViewSliders: (p, update) => [
+      {
+        id: 'guardOpacity',
+        testId: 'slider-guardOpacity',
+        label: { en: 'Safety Guard Opacity', zh: '联锁防护罩不透明度' },
+        unit: '%',
+        value: p.guardOpacity,
+        min: 0,
+        max: 100,
+        onChange: (guardOpacity) => update({ guardOpacity }),
+      },
+      {
+        id: 'filmOpacity',
+        testId: 'slider-filmOpacity',
+        label: { en: 'Film Opacity', zh: '包装膜透明度' },
+        unit: '%',
+        value: p.filmOpacity,
+        min: 0,
+        max: 100,
+        onChange: (filmOpacity) => update({ filmOpacity }),
+      },
+    ],
+    SetupTab: VffsBaggerSetupTab,
+    preloadScene: loadVffsBagger,
+    renderScene: (params) => React.createElement(LazyVffsBaggerScene, { params }),
+  },
+  'rotary-filler': {
+    id: 'rotary-filler',
+    categoryId: 'primary-packaging',
+    archetype: 'hybrid',
+    sliceLabel: '#5',
+    code: 'RBF-1800',
+    name: {
+      en: 'Rotary Liquid Filler & Capper Monoblock',
+      zh: '回转灌装封盖一体机',
+    },
+    shortName: {
+      en: 'Rotary Filler',
+      zh: '回转灌装机',
+    },
+    tagline: {
+      en: 'Pitch-matched starwheel monoblock with gravity/piston valves, cutaway bowl & rotary capper',
+      zh: '等节距外切星轮一体机，支持重力/柱塞灌装、实心半剖储料缸与旋/压盖',
+    },
+    keywords: ['rotary', 'filler', 'capper', 'monoblock', 'bottle', 'liquid', 'beverage', 'dairy', 'cip', '灌装', '旋盖', '压盖', '一体机'],
+    available: true,
+    hygienicMode: 'sanitary-process',
+    dxfFootprint: 'rect',
+    specs: ROTARY_FILLER_SPECS,
+    vendorReferences: ROTARY_FILLER_VENDOR_REFERENCES,
+    computeBundle: (params, hygienicProfile) => {
+      const m = calculateRotaryFillerMetrics(params);
+      const valveTag = params.fillerType === 'volumetricPiston' ? 'Piston' : 'Gravity';
+      const capTag = params.capType === 'snapCap' ? 'Snap-Cap' : 'Screw-Cap';
+      const solverSummary =
+        params.solverMode === 'byShiftLiters'
+          ? `Reverse (${Math.round(m.effectiveBph).toLocaleString('en-US')} bph) · ${valveTag} / ${capTag}`
+          : `Forward (${params.speedBph.toLocaleString('en-US')} bph) · ${valveTag} / ${capTag}`;
+
+      return {
+        solverSummary,
+        envelope: getRotaryFillerEnvelope(params),
+        serviceEnvelope: getRotaryFillerServiceEnvelope(params),
+        clearanceZones: getRotaryFillerClearanceZones(params),
+        ports: getRotaryFillerPorts(params),
+        metrics: m.cards,
+        utilities: m.utilities,
+        assumptions: m.assumptions,
+        warnings: m.warnings,
+        activeReferenceTags: [
+          hygienicProfile,
+          params.fillerType,
+          params.capType,
+        ],
+      };
+    },
+    formatSnapshotLabel: (p) =>
+      `RBF · ${p.speedBph}bph · ${p.fillVolumeMl}mL · ${p.fillerType === 'volumetricPiston' ? 'Piston' : 'Grav'}`,
+    getViewSliders: (p, update) => [
+      {
+        id: 'cutawayAngleDeg',
+        testId: 'slider-cutawayAngleDeg',
+        label: { en: 'Bowl Cutaway (θ)', zh: '储料缸实心半剖角 (θ)' },
+        unit: '°',
+        value: p.cutawayAngleDeg,
+        min: 0,
+        max: 180,
+        step: 5,
+        onChange: (cutawayAngleDeg) => update({ cutawayAngleDeg }),
+      },
+      {
+        id: 'guardOpacity',
+        testId: 'slider-guardOpacity',
+        label: { en: 'Safety Guard Opacity', zh: '联锁防护罩不透明度' },
+        unit: '%',
+        value: p.guardOpacity,
+        min: 0,
+        max: 100,
+        onChange: (guardOpacity) => update({ guardOpacity }),
+      },
+    ],
+    SetupTab: RotaryFillerSetupTab,
+    preloadScene: loadRotaryFiller,
+    renderScene: (params) => React.createElement(LazyRotaryFillerScene, { params }),
   },
 };
 

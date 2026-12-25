@@ -4,7 +4,12 @@ export type FlowDirection = 'L2R' | 'R2L';
 export type FlowSign = 1 | -1;
 export type CameraProjection = 'perspective' | 'orthographic';
 
-export type EquipmentId = 'flow-wrapper' | 'biodigester' | 'case-packer';
+export type EquipmentId =
+  | 'flow-wrapper'
+  | 'biodigester'
+  | 'case-packer'
+  | 'vffs-bagger'
+  | 'rotary-filler';
 export type EquipmentCategoryId =
   | 'primary-packaging'
   | 'secondary-eol'

@@ -30,6 +30,14 @@ import {
 } from '../../equipment/case-packer/schema';
 import { calculateCasePackerMetrics } from '../../equipment/case-packer/formulas';
 import { CASE_PACKER_SPECS } from '../../equipment/case-packer/specs';
+import {
+  DEFAULT_VFFS_BAGGER_PARAMS,
+  getVffsBaggerEnvelope,
+} from '../../equipment/vffs-bagger/schema';
+import {
+  DEFAULT_ROTARY_FILLER_PARAMS,
+  getRotaryFillerEnvelope,
+} from '../../equipment/rotary-filler/schema';
 import { applyHygienicProfileToSpecs } from '../hygienicProfiles';
 import { buildExcelTsvTable, buildMarkdownSpecSnippet, buildSnapshotComparisonTsv } from '../specClipboard';
 import { generateTopViewDxf } from '../dxfExport';
@@ -60,6 +68,20 @@ describe('Waves 1–3 Food Engineering Workflow Verification', () => {
     expect(cp100.widthM).toBe(cp0.widthM);
     expect(cp100.heightM).toBe(cp0.heightM);
     expect(cp100.cameraBoundingRadiusM).toBeGreaterThan(cp0.cameraBoundingRadiusM);
+
+    const vffs0 = getVffsBaggerEnvelope({ ...DEFAULT_VFFS_BAGGER_PARAMS, explode: 0 });
+    const vffs100 = getVffsBaggerEnvelope({ ...DEFAULT_VFFS_BAGGER_PARAMS, explode: 100 });
+    expect(vffs100.lengthM).toBe(vffs0.lengthM);
+    expect(vffs100.widthM).toBe(vffs0.widthM);
+    expect(vffs100.heightM).toBe(vffs0.heightM);
+    expect(vffs100.cameraBoundingRadiusM).toBeGreaterThan(vffs0.cameraBoundingRadiusM);
+
+    const rbf0 = getRotaryFillerEnvelope({ ...DEFAULT_ROTARY_FILLER_PARAMS, explode: 0 });
+    const rbf100 = getRotaryFillerEnvelope({ ...DEFAULT_ROTARY_FILLER_PARAMS, explode: 100 });
+    expect(rbf100.lengthM).toBe(rbf0.lengthM);
+    expect(rbf100.widthM).toBe(rbf0.widthM);
+    expect(rbf100.heightM).toBe(rbf0.heightM);
+    expect(rbf100.cameraBoundingRadiusM).toBeGreaterThan(rbf0.cameraBoundingRadiusM);
   });
 
   it('supports custom shiftHours & assumption overrides and clamps adversarial values (Guardrail #9)', () => {
@@ -292,6 +314,8 @@ describe('Waves 1–3 Food Engineering Workflow Verification', () => {
       'equipment/flow-wrapper/specs.ts',
       'equipment/biodigester/specs.ts',
       'equipment/case-packer/specs.ts',
+      'equipment/vffs-bagger/specs.ts',
+      'equipment/rotary-filler/specs.ts',
     ];
     for (const rel of filesToAudit) {
       const content = fs.readFileSync(path.join(SRC_ROOT, rel), 'utf8');
