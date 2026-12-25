@@ -24,6 +24,16 @@ import {
   sanitizeRotaryFillerParams,
   type RotaryFillerParams,
 } from './rotary-filler/schema';
+import {
+  DEFAULT_CARTONER_PARAMS,
+  sanitizeCartonerParams,
+  type CartonerParams,
+} from './cartoner/schema';
+import {
+  DEFAULT_PALLETIZER_PARAMS,
+  sanitizePalletizerParams,
+  type PalletizerParams,
+} from './palletizer/schema';
 
 /**
  * Pure TypeScript equipment parameter codecs (zero React / store / registry imports)
@@ -35,6 +45,8 @@ export interface EquipmentParamsMap {
   'case-packer': CasePackerParams;
   'vffs-bagger': VffsBaggerParams;
   'rotary-filler': RotaryFillerParams;
+  cartoner: CartonerParams;
+  palletizer: PalletizerParams;
 }
 
 export interface EquipmentParamCodec<K extends EquipmentId> {
@@ -48,6 +60,8 @@ export const EQUIPMENT_IDS: readonly EquipmentId[] = [
   'case-packer',
   'vffs-bagger',
   'rotary-filler',
+  'cartoner',
+  'palletizer',
 ];
 
 export const EQUIPMENT_CODECS: { [K in EquipmentId]: EquipmentParamCodec<K> } = {
@@ -76,6 +90,16 @@ export const EQUIPMENT_CODECS: { [K in EquipmentId]: EquipmentParamCodec<K> } = 
     sanitizeParams: (raw) =>
       sanitizeRotaryFillerParams(raw as Partial<Record<keyof RotaryFillerParams, unknown>>),
   },
+  cartoner: {
+    defaultParams: DEFAULT_CARTONER_PARAMS,
+    sanitizeParams: (raw) =>
+      sanitizeCartonerParams(raw as Partial<Record<keyof CartonerParams, unknown>>),
+  },
+  palletizer: {
+    defaultParams: DEFAULT_PALLETIZER_PARAMS,
+    sanitizeParams: (raw) =>
+      sanitizePalletizerParams(raw as Partial<Record<keyof PalletizerParams, unknown>>),
+  },
 };
 
 export function createDefaultEquipmentParamsMap(): EquipmentParamsMap {
@@ -85,6 +109,8 @@ export function createDefaultEquipmentParamsMap(): EquipmentParamsMap {
     'case-packer': { ...DEFAULT_CASE_PACKER_PARAMS },
     'vffs-bagger': { ...DEFAULT_VFFS_BAGGER_PARAMS },
     'rotary-filler': { ...DEFAULT_ROTARY_FILLER_PARAMS },
+    cartoner: { ...DEFAULT_CARTONER_PARAMS },
+    palletizer: { ...DEFAULT_PALLETIZER_PARAMS },
   };
 }
 

@@ -68,6 +68,28 @@ import { ROTARY_FILLER_SPECS } from './rotary-filler/specs';
 import { ROTARY_FILLER_VENDOR_REFERENCES } from './rotary-filler/references';
 import { RotaryFillerSetupTab } from './rotary-filler/RotaryFillerSetupTab';
 
+import {
+  getCartonerClearanceZones,
+  getCartonerEnvelope,
+  getCartonerPorts,
+  getCartonerServiceEnvelope,
+} from './cartoner/schema';
+import { calculateCartonerMetrics } from './cartoner/formulas';
+import { CARTONER_SPECS } from './cartoner/specs';
+import { CARTONER_VENDOR_REFERENCES } from './cartoner/references';
+import { CartonerSetupTab } from './cartoner/CartonerSetupTab';
+
+import {
+  getPalletizerClearanceZones,
+  getPalletizerEnvelope,
+  getPalletizerPorts,
+  getPalletizerServiceEnvelope,
+} from './palletizer/schema';
+import { calculatePalletizerMetrics } from './palletizer/formulas';
+import { PALLETIZER_SPECS } from './palletizer/specs';
+import { PALLETIZER_VENDOR_REFERENCES } from './palletizer/references';
+import { PalletizerSetupTab } from './palletizer/PalletizerSetupTab';
+
 // Guardrail #11: Lazy-load every 3D equipment scene chunk on demand.
 // No eager startup pre-warm loop — chunks are preloaded on hover/focus inside EquipmentCatalogPopover.
 const loadFlowWrapper = () => import('./flow-wrapper/FlowWrapperScene');
@@ -75,12 +97,16 @@ const loadBiodigester = () => import('./biodigester/BiodigesterScene');
 const loadCasePacker = () => import('./case-packer/CasePackerScene');
 const loadVffsBagger = () => import('./vffs-bagger/VffsBaggerScene');
 const loadRotaryFiller = () => import('./rotary-filler/RotaryFillerScene');
+const loadCartoner = () => import('./cartoner/CartonerScene');
+const loadPalletizer = () => import('./palletizer/PalletizerScene');
 
 const LazyFlowWrapperScene = React.lazy(() => loadFlowWrapper());
 const LazyBiodigesterScene = React.lazy(() => loadBiodigester());
 const LazyCasePackerScene = React.lazy(() => loadCasePacker());
 const LazyVffsBaggerScene = React.lazy(() => loadVffsBagger());
 const LazyRotaryFillerScene = React.lazy(() => loadRotaryFiller());
+const LazyCartonerScene = React.lazy(() => loadCartoner());
+const LazyPalletizerScene = React.lazy(() => loadPalletizer());
 
 const preloadedIds = new Set<EquipmentId>();
 
@@ -480,6 +506,151 @@ export const EQUIPMENT_MODULE_MAP: { [K in EquipmentId]: EquipmentModuleDefiniti
     SetupTab: RotaryFillerSetupTab,
     preloadScene: loadRotaryFiller,
     renderScene: (params) => React.createElement(LazyRotaryFillerScene, { params }),
+  },
+  cartoner: {
+    id: 'cartoner',
+    categoryId: 'secondary-eol',
+    archetype: 'continuous-line',
+    sliceLabel: '#6',
+    code: 'HC-240',
+    name: {
+      en: 'Horizontal End-Load Cartoner',
+      zh: '卧式端装装盒机 (HC-240)',
+    },
+    shortName: {
+      en: 'Cartoner',
+      zh: '卧式装盒机',
+    },
+    tagline: {
+      en: 'Rotary vacuum erector, continuous/intermittent pusher & hot-melt/tuck-in closure',
+      zh: '三臂旋转真空开盒、连续/间歇推料入盒、热熔胶/插舌封盒与说明书选装',
+    },
+    keywords: ['cartoner', 'horizontal', 'end-load', 'tuck', 'hot melt', 'leaflet', 'blister', '装盒机', '彩盒', '插舌', '热熔胶'],
+    available: true,
+    hygienicMode: 'packaging-line',
+    dxfFootprint: 'rect',
+    specs: CARTONER_SPECS,
+    vendorReferences: CARTONER_VENDOR_REFERENCES,
+    computeBundle: (params, hygienicProfile) => {
+      const m = calculateCartonerMetrics(params);
+      const motionTag = params.motionMode === 'intermittent' ? 'Intermittent' : 'Continuous';
+      const closeTag = params.closureType === 'tuckIn' ? 'Tuck-In' : 'Hot-Melt';
+      const solverSummary =
+        params.solverMode === 'byShiftCartons'
+          ? `Reverse (${m.effectiveCpm.toFixed(0)} cpm) · ${motionTag} / ${closeTag}`
+          : `Forward (${params.speedCpm.toFixed(0)} cpm) · ${motionTag} / ${closeTag}`;
+
+      return {
+        solverSummary,
+        envelope: getCartonerEnvelope(params),
+        serviceEnvelope: getCartonerServiceEnvelope(params),
+        clearanceZones: getCartonerClearanceZones(params),
+        ports: getCartonerPorts(params),
+        metrics: m.cards,
+        utilities: m.utilities,
+        assumptions: m.assumptions,
+        warnings: m.warnings,
+        activeReferenceTags: [
+          hygienicProfile,
+          params.motionMode,
+          params.closureType,
+        ],
+      };
+    },
+    formatSnapshotLabel: (p) =>
+      `HC · ${p.speedCpm}cpm · ${p.closureType === 'tuckIn' ? 'Tuck' : 'Glue'}`,
+    getViewSliders: (p, update) => [
+      {
+        id: 'guardOpacity',
+        testId: 'slider-guardOpacity',
+        label: { en: 'Safety Guard Opacity', zh: '联锁防护罩不透明度' },
+        unit: '%',
+        value: p.guardOpacity,
+        min: 0,
+        max: 100,
+        onChange: (guardOpacity) => update({ guardOpacity }),
+      },
+      {
+        id: 'cartonOpacity',
+        testId: 'slider-cartonOpacity',
+        label: { en: 'Carton Opacity', zh: '彩盒透明度' },
+        unit: '%',
+        value: p.cartonOpacity,
+        min: 30,
+        max: 100,
+        onChange: (cartonOpacity) => update({ cartonOpacity }),
+      },
+    ],
+    SetupTab: CartonerSetupTab,
+    preloadScene: loadCartoner,
+    renderScene: (params) => React.createElement(LazyCartonerScene, { params }),
+  },
+  palletizer: {
+    id: 'palletizer',
+    categoryId: 'secondary-eol',
+    archetype: 'intermittent-cell',
+    sliceLabel: '#7',
+    code: 'PAL-450',
+    name: {
+      en: 'Robotic / High-Level Palletizer',
+      zh: '机器人 / 高位整层码垛机',
+    },
+    shortName: {
+      en: 'Palletizer',
+      zh: '码垛工作站',
+    },
+    tagline: {
+      en: '4-axis robotic arm or high-level layer hoist with EUR/GMA packing & perimeter safety',
+      zh: '4 轴码垛机器人 / 高位整层升降切换，含 EUR/GMA 垛形计算与安全围栏光幕',
+    },
+    keywords: ['palletizer', 'robot', '4-axis', 'eur', 'gma', 'end of line', 'high level', '码垛', '机器人', '托盘', '后段'],
+    available: true,
+    hygienicMode: 'packaging-line',
+    dxfFootprint: 'rect',
+    specs: PALLETIZER_SPECS,
+    vendorReferences: PALLETIZER_VENDOR_REFERENCES,
+    computeBundle: (params, hygienicProfile) => {
+      const m = calculatePalletizerMetrics(params);
+      const archTag = params.palletizerType === 'highLevelLayer' ? 'High-Level' : '4-Axis';
+      const solverSummary =
+        params.solverMode === 'byShiftPallets'
+          ? `Reverse (${m.effectiveCaseRateCpm.toFixed(0)} cpm) · ${archTag} / ${params.palletStandard}`
+          : `Forward (${params.caseRateCpm.toFixed(0)} cpm) · ${archTag} / ${params.palletStandard}`;
+
+      return {
+        solverSummary,
+        envelope: getPalletizerEnvelope(params),
+        serviceEnvelope: getPalletizerServiceEnvelope(params),
+        clearanceZones: getPalletizerClearanceZones(params),
+        ports: getPalletizerPorts(params),
+        metrics: m.cards,
+        utilities: m.utilities,
+        assumptions: m.assumptions,
+        warnings: m.warnings,
+        activeReferenceTags: [
+          hygienicProfile,
+          params.palletizerType,
+          params.layerPattern,
+        ],
+      };
+    },
+    formatSnapshotLabel: (p) =>
+      `PAL · ${p.palletStandard} · ${p.palletizerType === 'highLevelLayer' ? 'HL' : 'Rob'} · ${p.layersCount}L`,
+    getViewSliders: (p, update) => [
+      {
+        id: 'guardOpacity',
+        testId: 'slider-guardOpacity',
+        label: { en: 'Safety Fence Opacity', zh: '安全围栏透明度' },
+        unit: '%',
+        value: p.guardOpacity,
+        min: 0,
+        max: 100,
+        onChange: (guardOpacity) => update({ guardOpacity }),
+      },
+    ],
+    SetupTab: PalletizerSetupTab,
+    preloadScene: loadPalletizer,
+    renderScene: (params) => React.createElement(LazyPalletizerScene, { params }),
   },
 };
 

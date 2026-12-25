@@ -38,6 +38,14 @@ import {
   DEFAULT_ROTARY_FILLER_PARAMS,
   getRotaryFillerEnvelope,
 } from '../../equipment/rotary-filler/schema';
+import {
+  DEFAULT_CARTONER_PARAMS,
+  getCartonerEnvelope,
+} from '../../equipment/cartoner/schema';
+import {
+  DEFAULT_PALLETIZER_PARAMS,
+  getPalletizerEnvelope,
+} from '../../equipment/palletizer/schema';
 import { applyHygienicProfileToSpecs } from '../hygienicProfiles';
 import { buildExcelTsvTable, buildMarkdownSpecSnippet, buildSnapshotComparisonTsv } from '../specClipboard';
 import { generateTopViewDxf } from '../dxfExport';
@@ -82,6 +90,20 @@ describe('Waves 1–3 Food Engineering Workflow Verification', () => {
     expect(rbf100.widthM).toBe(rbf0.widthM);
     expect(rbf100.heightM).toBe(rbf0.heightM);
     expect(rbf100.cameraBoundingRadiusM).toBeGreaterThan(rbf0.cameraBoundingRadiusM);
+
+    const hc0 = getCartonerEnvelope({ ...DEFAULT_CARTONER_PARAMS, explode: 0 });
+    const hc100 = getCartonerEnvelope({ ...DEFAULT_CARTONER_PARAMS, explode: 100 });
+    expect(hc100.lengthM).toBe(hc0.lengthM);
+    expect(hc100.widthM).toBe(hc0.widthM);
+    expect(hc100.heightM).toBe(hc0.heightM);
+    expect(hc100.cameraBoundingRadiusM).toBeGreaterThan(hc0.cameraBoundingRadiusM);
+
+    const pal0 = getPalletizerEnvelope({ ...DEFAULT_PALLETIZER_PARAMS, explode: 0 });
+    const pal100 = getPalletizerEnvelope({ ...DEFAULT_PALLETIZER_PARAMS, explode: 100 });
+    expect(pal100.lengthM).toBe(pal0.lengthM);
+    expect(pal100.widthM).toBe(pal0.widthM);
+    expect(pal100.heightM).toBe(pal0.heightM);
+    expect(pal100.cameraBoundingRadiusM).toBeGreaterThan(pal0.cameraBoundingRadiusM);
   });
 
   it('supports custom shiftHours & assumption overrides and clamps adversarial values (Guardrail #9)', () => {
@@ -316,6 +338,8 @@ describe('Waves 1–3 Food Engineering Workflow Verification', () => {
       'equipment/case-packer/specs.ts',
       'equipment/vffs-bagger/specs.ts',
       'equipment/rotary-filler/specs.ts',
+      'equipment/cartoner/specs.ts',
+      'equipment/palletizer/specs.ts',
     ];
     for (const rel of filesToAudit) {
       const content = fs.readFileSync(path.join(SRC_ROOT, rel), 'utf8');

@@ -9,7 +9,9 @@ export type EquipmentId =
   | 'biodigester'
   | 'case-packer'
   | 'vffs-bagger'
-  | 'rotary-filler';
+  | 'rotary-filler'
+  | 'cartoner'
+  | 'palletizer';
 export type EquipmentCategoryId =
   | 'primary-packaging'
   | 'secondary-eol'
